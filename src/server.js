@@ -18,7 +18,7 @@ const verifyToken = getEnv("META_VERIFY_TOKEN", "verify-token");
 const telegramWebhookSecret = getEnv("TELEGRAM_WEBHOOK_SECRET");
 const telegramToken = getEnv("TELEGRAM_BOT_TOKEN");
 const MAX_IMAGE_UPLOAD_BYTES = 12 * 1024 * 1024;
-const MAX_VIDEO_UPLOAD_BYTES = 1.5 * 1024 * 1024;
+const MAX_VIDEO_UPLOAD_BYTES = 4 * 1024 * 1024;
 const TARGET_IMAGE_BYTES = 1.2 * 1024 * 1024;
 const MAX_IMAGE_SIDE = 1600;
 const MAX_ADMIN_UPLOAD_FIELDS = 10;
@@ -2688,7 +2688,7 @@ function renderAdmin(config) {
         <div class="field">
           <label>2. Кружок Telegram</label>
           <input name="welcomeCircleVideo" type="file" accept="video/*">
-          <small>Лучше короткий квадратный MP4 до 1.5 MB. Отправляется через sendVideoNote.</small>
+          <small>Короткий квадратный MP4 до ${formatBytes(MAX_VIDEO_UPLOAD_BYTES)}. Отправляется через sendVideoNote.</small>
         </div>
         <div class="field">
           <label>Текущий кружок</label>

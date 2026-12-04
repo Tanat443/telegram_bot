@@ -1,4 +1,7 @@
+const DEFAULT_LESSON_VIDEO_URL = "https://player.vimeo.com/video/1252811020?h=1489c9402e&autopause=0&player_id=0&app_id=58479&autoplay=1&muted=1";
+
 export function renderLessonPage({ videoUrl = "", posterUrl = "", sent = false, error = "", values = {} } = {}) {
+  const lessonVideoUrl = safeMediaUrl(videoUrl) || DEFAULT_LESSON_VIDEO_URL;
   return `<!doctype html>
 <html lang="kk">
 <head>
@@ -92,7 +95,7 @@ export function renderLessonPage({ videoUrl = "", posterUrl = "", sent = false, 
       </div>
     </section>
     <section class="video-column" aria-label="Сабақ видеосы">
-      <div class="video-shell"><div class="video-label">Сабақ видеосы</div>${renderVideo(videoUrl, posterUrl)}</div>
+      <div class="video-shell"><div class="video-label">Сабақ видеосы</div>${renderVideo(lessonVideoUrl, posterUrl)}</div>
     </section>
     <footer class="risk"><strong>Инвестицияда шығын тәуекелі бар.</strong><span>Табысқа кепілдік берілмейді.</span></footer>
   </main>
@@ -144,6 +147,8 @@ function renderVideo(videoUrl, posterUrl) {
   if (!url) return `<div class="video-empty"><span>▶</span></div>`;
   const youtubeId = youtubeVideoId(url);
   if (youtubeId) return `<iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(youtubeId)}" title="Халал инвестицияға 5 қадам" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen></iframe>`;
+  const vimeoUrl = vimeoEmbedUrl(url);
+  if (vimeoUrl) return `<iframe src="${esc(vimeoUrl)}" title="3-нұсқа" allow="autoplay; fullscreen; picture-in-picture; clipboard-write; encrypted-media; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>`;
   const poster = safeMediaUrl(posterUrl);
   return `<video controls playsinline preload="metadata"${poster ? ` poster="${esc(poster)}"` : ""}><source src="${esc(url)}">Браузеріңіз видеоны қолдамайды.</video>`;
 }
@@ -151,6 +156,24 @@ function renderVideo(videoUrl, posterUrl) {
 function youtubeVideoId(value) {
   try { const url = new URL(value); if (url.hostname === "youtu.be") return url.pathname.slice(1).split("/")[0]; if (url.hostname.endsWith("youtube.com")) { if (url.pathname === "/watch") return url.searchParams.get("v") || ""; if (url.pathname.startsWith("/embed/")) return url.pathname.split("/")[2] || ""; } } catch { return ""; }
   return "";
+}
+function vimeoEmbedUrl(value) {
+  try {
+    const url = new URL(value);
+    const isPlayer = url.hostname === "player.vimeo.com" && url.pathname.startsWith("/video/");
+    const isPublic = /(^|\.)vimeo\.com$/.test(url.hostname) && /^\/\d+/.test(url.pathname);
+    if (!isPlayer && !isPublic) return "";
+    const videoId = isPlayer ? url.pathname.split("/")[2] : url.pathname.split("/")[1];
+    if (!/^\d+$/.test(videoId || "")) return "";
+    const embed = isPlayer ? url : new URL(`https://player.vimeo.com/video/${videoId}`);
+    embed.searchParams.set("autoplay", "1");
+    embed.searchParams.set("muted", "1");
+    embed.searchParams.set("autopause", "0");
+    embed.searchParams.set("playsinline", "1");
+    return embed.toString();
+  } catch {
+    return "";
+  }
 }
 function safeMediaUrl(value) { const url = String(value || "").trim(); return /^https?:\/\//i.test(url) || url.startsWith("/") ? url : ""; }
 function esc(value) { return String(value ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;"); }
