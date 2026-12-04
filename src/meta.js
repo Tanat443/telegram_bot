@@ -217,13 +217,15 @@ export class MetaClient {
     const imageId = config.instagram.directMedia?.imageId;
     const button = this.directButton(config);
     if (imageId && this.publicBaseUrl) {
+      const cardText = splitMetaCardText(config.instagram.directMessage.text);
       return {
         attachment: {
           type: "template",
           payload: {
             template_type: "generic",
             elements: [{
-              title: truncateForMeta(config.instagram.directMessage.text, 80),
+              title: cardText.title,
+              ...(cardText.subtitle ? { subtitle: cardText.subtitle } : {}),
               image_url: `${this.publicBaseUrl}/media/${imageId}`,
               buttons: [{
                 type: "web_url",
@@ -390,4 +392,17 @@ function campaignEvent(campaign, payload = {}) {
 function truncateForMeta(text, maxLength) {
   const value = String(text || "");
   return value.length > maxLength ? `${value.slice(0, maxLength - 3)}...` : value;
+}
+
+function splitMetaCardText(text) {
+  const value = String(text || "").replace(/\s+/g, " ").trim();
+  if (value.length <= 80) return { title: value || "Сообщение", subtitle: "" };
+
+  const firstChunk = value.slice(0, 80);
+  const wordBoundary = firstChunk.lastIndexOf(" ");
+  const splitAt = wordBoundary >= 48 ? wordBoundary : 80;
+  return {
+    title: value.slice(0, splitAt).trim(),
+    subtitle: truncateForMeta(value.slice(splitAt).trim(), 80)
+  };
 }

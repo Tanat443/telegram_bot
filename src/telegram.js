@@ -142,9 +142,10 @@ export class TelegramBot {
 
     if (circleVideoId && process.env.PUBLIC_BASE_URL) {
       try {
-        await this.api("sendVideoNote", {
-          chat_id: chatId,
-          video_note: this.mediaUrl(circleVideoId)
+        await this.sendVideoNoteFile(chatId, circleVideoId);
+        await recordEvent("telegram_video_note_sent", {
+          chatId,
+          videoId: circleVideoId
         });
       } catch (error) {
         console.error(`Telegram welcome video note failed: ${error.message}`);
@@ -197,6 +198,32 @@ export class TelegramBot {
     }
   }
 
+  async sendVideoNoteFile(chatId, videoId) {
+    if (!this.token) throw new Error("TELEGRAM_BOT_TOKEN is not configured");
+
+    const videoUrl = this.mediaUrl(videoId);
+    const mediaResponse = await fetch(videoUrl);
+    if (!mediaResponse.ok) {
+      throw new Error(`Video download failed: ${mediaResponse.status}`);
+    }
+
+    const contentType = mediaResponse.headers.get("content-type") || "video/mp4";
+    const videoBuffer = await mediaResponse.arrayBuffer();
+    const form = new FormData();
+    form.set("chat_id", String(chatId));
+    form.set("video_note", new Blob([videoBuffer], { type: contentType }), "video-note.mp4");
+
+    const response = await fetch(`${TELEGRAM_API}${this.token}/sendVideoNote`, {
+      method: "POST",
+      body: form
+    });
+    const data = await response.json();
+    if (!data.ok) {
+      throw new Error(`Telegram sendVideoNote failed: ${data.description || "unknown error"}`);
+    }
+    return data.result;
+  }
+
   mediaUrl(mediaId) {
     return `${normalizeUrl(process.env.PUBLIC_BASE_URL).replace(/\/$/, "")}/media/${encodeURIComponent(mediaId)}?v=${encodeURIComponent(mediaId)}`;
   }
@@ -204,7 +231,6 @@ export class TelegramBot {
   async handleCallback(callback) {
     if (callback.data !== "check_subscription") return;
 
-    await this.api("answerCallbackQuery", { callback_query_id: callback.id });
     const userId = callback.from.id;
     const storedUser = await getTelegramUser(userId);
     const config = storedUser?.activeCampaignId
@@ -229,14 +255,15 @@ export class TelegramBot {
     });
 
     if (!subscribed) {
-      await this.api("sendMessage", {
-        chat_id: callback.message.chat.id,
-        text: config.telegramTexts.notSubscribed,
-        reply_markup: this.subscriptionKeyboard(config)
+      await this.api("answerCallbackQuery", {
+        callback_query_id: callback.id,
+        text: "Тегін сабақты алу үшін арнаға жазылыңыз, \"Жазылдым\" батырмасын қайта басыңыз.",
+        show_alert: true
       });
       return;
     }
 
+    await this.api("answerCallbackQuery", { callback_query_id: callback.id });
     await this.sendSubscribed(callback.message.chat.id, config, userId);
   }
 
