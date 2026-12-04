@@ -4,9 +4,8 @@ import { getTelegramUser, recordEvent, upsertTelegramUser } from "./db.js";
 const TELEGRAM_API = "https://api.telegram.org/bot";
 
 export class TelegramBot {
-  constructor({ token, configProvider, botUsername }) {
+  constructor({ token, botUsername }) {
     this.token = token;
-    this.configProvider = configProvider;
     this.botUsername = botUsername || "";
     this.offset = 0;
     this.stopped = false;
@@ -97,20 +96,20 @@ export class TelegramBot {
         });
         return;
       }
-      console.log(`Telegram /start from ${message.from?.id}; campaign=${config.campaign?.id || "default"}`);
+      console.log(`Telegram /start from ${message.from?.id}; campaign=${config.campaign?.id || "unknown"}`);
       await upsertTelegramUser(message.from, {
         lastStartAt: new Date(),
         lastChatId: message.chat.id,
-        activeCampaignId: config.campaign?.id || "default",
-        activeCampaignName: config.campaign?.name || "Default campaign",
+        activeCampaignId: config.campaign.id,
+        activeCampaignName: config.campaign.name,
         activeStartPayload: config.telegram.startPayload || startPayload || ""
       });
       await recordEvent("telegram_started", {
         telegramId: message.from?.id,
         chatId: message.chat.id,
         text,
-        campaignId: config.campaign?.id || "default",
-        campaignName: config.campaign?.name || "Default campaign"
+        campaignId: config.campaign.id,
+        campaignName: config.campaign.name
       });
       await this.sendWelcome(message.chat.id, config);
       return;
@@ -233,25 +232,34 @@ export class TelegramBot {
 
     const userId = callback.from.id;
     const storedUser = await getTelegramUser(userId);
-    const config = storedUser?.activeCampaignId
+    let config = storedUser?.activeCampaignId && storedUser.activeCampaignId !== "default"
       ? await readConfigForCampaignId(storedUser.activeCampaignId)
-      : await this.configProvider();
+      : null;
+    if (!config) config = await readConfigForStartPayload("");
+    if (!config) {
+      await this.api("answerCallbackQuery", {
+        callback_query_id: callback.id,
+        text: "Қазір белсенді автоматизация жоқ. Кейінірек қайталап көріңіз.",
+        show_alert: true
+      });
+      return;
+    }
     const subscribed = await this.isSubscribed(config.telegram.channelUsername, userId);
     console.log(`Telegram subscription check: user=${userId} channel=${config.telegram.channelUsername} subscribed=${subscribed}`);
     await upsertTelegramUser(callback.from, {
       lastSubscriptionCheckAt: new Date(),
       lastSubscriptionStatus: subscribed,
       channelUsername: config.telegram.channelUsername,
-      activeCampaignId: config.campaign?.id || storedUser?.activeCampaignId || "default",
-      activeCampaignName: config.campaign?.name || storedUser?.activeCampaignName || "Default campaign"
+      activeCampaignId: config.campaign.id,
+      activeCampaignName: config.campaign.name
     });
     await recordEvent("telegram_subscription_checked", {
       telegramId: userId,
       chatId: callback.message.chat.id,
       channelUsername: config.telegram.channelUsername,
       subscribed,
-      campaignId: config.campaign?.id || storedUser?.activeCampaignId || "default",
-      campaignName: config.campaign?.name || storedUser?.activeCampaignName || "Default campaign"
+      campaignId: config.campaign.id,
+      campaignName: config.campaign.name
     });
 
     if (!subscribed) {
@@ -281,8 +289,8 @@ export class TelegramBot {
       chatId,
       hasSubscribedPhoto: Boolean(imageId),
       imageId: imageId || "",
-      campaignId: config.campaign?.id || "default",
-      campaignName: config.campaign?.name || "Default campaign"
+      campaignId: config.campaign.id,
+      campaignName: config.campaign.name
     });
 
     if (imageId && process.env.PUBLIC_BASE_URL) {

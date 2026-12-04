@@ -1,4 +1,3 @@
-import { readConfig } from "../../src/config.js";
 import { TelegramBot } from "../../src/telegram.js";
 
 const token = process.env.TELEGRAM_BOT_TOKEN;
@@ -28,7 +27,6 @@ export default async function handler(req, res) {
 
   const bot = new TelegramBot({
     token,
-    configProvider: readConfig,
     botUsername: process.env.TELEGRAM_BOT_USERNAME || ""
   });
 

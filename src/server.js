@@ -25,7 +25,6 @@ const MAX_ADMIN_UPLOAD_FIELDS = 10;
 
 const telegram = new TelegramBot({
   token: telegramToken,
-  configProvider: readConfig,
   botUsername: getEnv("TELEGRAM_BOT_USERNAME")
 });
 
@@ -464,14 +463,31 @@ async function handleCampaignEditor(req, res, campaignId) {
   if (req.method !== "POST") return sendJson(res, 405, { error: "Method not allowed" });
 
   const form = await readForm(req);
+  if (!String(form.name || "").trim()) {
+    return sendHtml(res, renderMessage("Укажите название автоматизации.", campaignId ? `/admin/campaigns/${encodeURIComponent(campaignId)}` : "/admin/campaigns/new"), 400);
+  }
   const nextCampaign = normalizeCampaignForm(form, config, campaigns.length);
   const enabledTriggers = nextCampaign.instagram?.enabledTriggers || {};
   if (!enabledTriggers.comments && !enabledTriggers.directMessages && !enabledTriggers.shares) {
     return sendHtml(res, renderMessage("Выберите хотя бы одно событие для запуска автоматизации.", campaignId ? `/admin/campaigns/${encodeURIComponent(campaignId)}` : "/admin/campaigns/new"), 400);
   }
+  const requiredFields = [
+    [nextCampaign.name, "Укажите название автоматизации."],
+    [nextCampaign.landingUrl, "Укажите ссылку на лендинг."],
+    [nextCampaign.instagram?.directMessage?.text, "Заполните текст сообщения в Direct."],
+    [nextCampaign.instagram?.directMessage?.buttonText, "Заполните текст кнопки в Direct."],
+    [nextCampaign.telegram?.channelUsername, "Укажите Telegram-канал для проверки подписки."],
+    [nextCampaign.telegramTexts?.welcome, "Заполните приветствие Telegram."],
+    [nextCampaign.telegramTexts?.notSubscribed, "Заполните сообщение для неподписанного пользователя."],
+    [nextCampaign.telegramTexts?.subscribed, "Заполните сообщение после подписки."]
+  ];
+  const missingField = requiredFields.find(([value]) => !String(value || "").trim());
+  if (missingField) {
+    return sendHtml(res, renderMessage(missingField[1], campaignId ? `/admin/campaigns/${encodeURIComponent(campaignId)}` : "/admin/campaigns/new"), 400);
+  }
   const nextCampaigns = campaigns.filter((item) => String(item._id || item.id) !== nextCampaign._id);
   nextCampaigns.push(nextCampaign);
-  config.campaigns = nextCampaigns.sort((a, b) => Number(b.priority || 0) - Number(a.priority || 0));
+  config.campaigns = ensurePrimaryCampaign(nextCampaigns, nextCampaign._id);
 
   await writeConfig(config);
   return sendHtml(res, renderMessage("Автоматизация сохранена", `/admin/campaigns/${encodeURIComponent(nextCampaign._id)}`));
@@ -488,7 +504,7 @@ async function handleCampaignDelete(req, res, campaignId) {
     return sendHtml(res, renderMessage("Автоматизация не найдена", "/admin/campaigns"), 404);
   }
 
-  config.campaigns = remaining;
+  config.campaigns = ensurePrimaryCampaign(remaining);
   await writeConfig(config);
   return sendHtml(res, renderMessage("Автоматизация удалена", "/admin/campaigns"));
 }
@@ -846,7 +862,7 @@ async function handleLandingRedirect(req, res, url) {
   if (!campaignId || campaignId.includes("/")) return sendJson(res, 404, { error: "Campaign not found" });
 
   const config = await readConfigForCampaignId(campaignId);
-  if (campaignId !== "default" && config.campaign?.id !== campaignId) {
+  if (!config || config.campaign?.id !== campaignId) {
     return sendJson(res, 404, { error: "Campaign not found" });
   }
 
@@ -1431,10 +1447,11 @@ function normalizeCampaignForm(form, config, index = 0) {
     mediaIds: form.mediaIds,
     keywords: form.keywords,
     landingUrl: form.landingUrl,
+    isPrimary: form.isPrimary === "on",
     inheritDefaults: {
-      landing: form.landingMode !== "custom",
-      instagramMessage: form.instagramMessageMode !== "custom",
-      telegramFlow: form.telegramMode !== "custom"
+      landing: false,
+      instagramMessage: false,
+      telegramFlow: false
     },
     instagram: {
       enabledTriggers: {
@@ -1479,24 +1496,21 @@ function normalizeAdminCampaign(campaign, config, index) {
   const telegram = campaign?.telegram || {};
   const instagram = campaign?.instagram || {};
   const directMessage = instagram.directMessage || {};
-  const inheritDefaults = campaign?.inheritDefaults || {};
-  const useDefaultLanding = Boolean(inheritDefaults.landing);
-  const useDefaultInstagramMessage = Boolean(inheritDefaults.instagramMessage);
-  const useDefaultTelegramFlow = Boolean(inheritDefaults.telegramFlow);
 
   return {
     _id: id,
     name: name || id,
     status: campaign?.status === "paused" ? "paused" : "active",
+    isPrimary: campaign?.status === "paused" ? false : campaign?.isPrimary === true,
     priority: Number(campaign?.priority || 0),
     mediaIds: splitLines(campaign?.mediaIds),
     keywords: splitKeywords(Array.isArray(campaign?.keywords) ? campaign.keywords.join(",") : campaign?.keywords),
     inheritDefaults: {
-      landing: useDefaultLanding,
-      instagramMessage: useDefaultInstagramMessage,
-      telegramFlow: useDefaultTelegramFlow
+      landing: false,
+      instagramMessage: false,
+      telegramFlow: false
     },
-    landingUrl: normalizeUrl(useDefaultLanding ? config.landingUrl : campaign?.landingUrl || config.landingUrl),
+    landingUrl: normalizeUrl(campaign?.landingUrl || ""),
     instagram: {
       enabledTriggers: {
         comments: Boolean(instagram.enabledTriggers?.comments),
@@ -1504,56 +1518,68 @@ function normalizeAdminCampaign(campaign, config, index) {
         shares: Boolean(instagram.enabledTriggers?.shares)
       },
       recipientDedupeEnabled: instagram.recipientDedupeEnabled !== false,
-      publicReplyEnabled: useDefaultInstagramMessage ? Boolean(config.instagram?.publicReplyEnabled) : Boolean(instagram.publicReplyEnabled),
-      publicCommentReply: String(useDefaultInstagramMessage ? config.instagram?.publicCommentReply || "" : instagram.publicCommentReply || config.instagram?.publicCommentReply || ""),
+      publicReplyEnabled: Boolean(instagram.publicReplyEnabled),
+      publicCommentReply: String(instagram.publicCommentReply || ""),
       directMessage: {
-        text: String(useDefaultInstagramMessage ? config.instagram?.directMessage?.text || "" : directMessage.text || config.instagram?.directMessage?.text || ""),
-        buttonText: String(useDefaultInstagramMessage ? config.instagram?.directMessage?.buttonText || "" : directMessage.buttonText || config.instagram?.directMessage?.buttonText || "")
+        text: String(directMessage.text || ""),
+        buttonText: String(directMessage.buttonText || "")
       },
       directMedia: {
-        imageId: String(useDefaultInstagramMessage ? config.instagram?.directMedia?.imageId || "" : instagram.directMedia?.imageId || "")
+        imageId: String(instagram.directMedia?.imageId || "")
       }
     },
     telegram: {
-      channelUsername: String(useDefaultTelegramFlow ? config.telegram?.channelUsername || "" : telegram.channelUsername || config.telegram?.channelUsername || ""),
+      channelUsername: String(telegram.channelUsername || ""),
       startPayload: slugify(telegram.startPayload || `camp-${id}`).replaceAll("-", "_")
     },
     telegramTexts: {
-      welcome: String(useDefaultTelegramFlow ? config.telegramTexts?.welcome || "" : campaign?.telegramTexts?.welcome || config.telegramTexts?.welcome || ""),
-      notSubscribed: String(useDefaultTelegramFlow ? config.telegramTexts?.notSubscribed || "" : campaign?.telegramTexts?.notSubscribed || config.telegramTexts?.notSubscribed || ""),
-      subscribed: String(useDefaultTelegramFlow ? config.telegramTexts?.subscribed || "" : campaign?.telegramTexts?.subscribed || config.telegramTexts?.subscribed || "")
+      welcome: String(campaign?.telegramTexts?.welcome || ""),
+      notSubscribed: String(campaign?.telegramTexts?.notSubscribed || ""),
+      subscribed: String(campaign?.telegramTexts?.subscribed || ""),
+      channelButton: String(campaign?.telegramTexts?.channelButton || "Арнаға жазылу"),
+      checkButton: String(campaign?.telegramTexts?.checkButton || "Жазылдым"),
+      landingButton: String(campaign?.telegramTexts?.landingButton || "Сабақты ашу")
     },
     telegramMedia: {
-      welcomePhoto1Id: String(useDefaultTelegramFlow ? config.telegramMedia?.welcomePhoto1Id || config.telegramMedia?.welcomeImageId || "" : campaign?.telegramMedia?.welcomePhoto1Id || ""),
-      welcomeCircleVideoId: String(useDefaultTelegramFlow ? config.telegramMedia?.welcomeCircleVideoId || "" : campaign?.telegramMedia?.welcomeCircleVideoId || ""),
-      welcomePhoto2Id: String(useDefaultTelegramFlow ? config.telegramMedia?.welcomePhoto2Id || "" : campaign?.telegramMedia?.welcomePhoto2Id || ""),
-      subscribedPhotoId: String(useDefaultTelegramFlow ? config.telegramMedia?.subscribedPhotoId || "" : campaign?.telegramMedia?.subscribedPhotoId || "")
+      welcomePhoto1Id: String(campaign?.telegramMedia?.welcomePhoto1Id || ""),
+      welcomeCircleVideoId: String(campaign?.telegramMedia?.welcomeCircleVideoId || ""),
+      welcomePhoto2Id: String(campaign?.telegramMedia?.welcomePhoto2Id || ""),
+      subscribedPhotoId: String(campaign?.telegramMedia?.subscribedPhotoId || "")
     },
     updatedAt: new Date().toISOString()
   };
 }
 
 function defaultAdminCampaign(config) {
-  const nextPriority = adminCampaigns(config).reduce((max, campaign) => Math.max(max, Number(campaign.priority || 0)), 0) + 10;
+  const campaigns = adminCampaigns(config);
+  const nextPriority = campaigns.reduce((max, campaign) => Math.max(max, Number(campaign.priority || 0)), 0) + 10;
   const campaign = normalizeAdminCampaign({
     _id: "",
     name: "",
     status: "active",
+    isPrimary: !campaigns.some((item) => item.status !== "paused" && item.isPrimary === true),
     priority: nextPriority,
     mediaIds: [],
-    keywords: config.instagram?.keywords || [],
-    landingUrl: config.landingUrl,
-    instagram: config.instagram || {},
+    keywords: [],
+    landingUrl: "",
+    instagram: {
+      enabledTriggers: { comments: true, directMessages: false, shares: false },
+      recipientDedupeEnabled: true,
+      publicReplyEnabled: false,
+      publicCommentReply: "",
+      directMessage: { text: "", buttonText: "" },
+      directMedia: { imageId: "" }
+    },
     telegram: {
-      channelUsername: config.telegram?.channelUsername || "",
+      channelUsername: "",
       startPayload: ""
     },
-    telegramTexts: config.telegramTexts || {},
+    telegramTexts: { welcome: "", notSubscribed: "", subscribed: "" },
     telegramMedia: {},
     inheritDefaults: {
-      landing: true,
-      instagramMessage: true,
-      telegramFlow: true
+      landing: false,
+      instagramMessage: false,
+      telegramFlow: false
     }
   }, config, adminCampaigns(config).length);
   return {
@@ -1568,6 +1594,21 @@ function defaultAdminCampaign(config) {
 
 function adminCampaigns(config) {
   return Array.isArray(config.campaigns) ? config.campaigns : [];
+}
+
+function ensurePrimaryCampaign(campaigns, preferredId = "") {
+  const sorted = campaigns
+    .map((campaign) => ({ ...campaign, isPrimary: campaign.status === "paused" ? false : campaign.isPrimary === true }))
+    .sort((a, b) => Number(b.priority || 0) - Number(a.priority || 0));
+  const active = sorted.filter((campaign) => campaign.status !== "paused");
+  if (!active.length) return sorted;
+
+  const preferred = active.find((campaign) => String(campaign._id || campaign.id) === String(preferredId) && campaign.isPrimary);
+  const primary = preferred || active.find((campaign) => campaign.isPrimary) || active[0];
+  return sorted.map((campaign) => ({
+    ...campaign,
+    isPrimary: campaign.status !== "paused" && String(campaign._id || campaign.id) === String(primary._id || primary.id)
+  }));
 }
 
 function splitLines(value) {
@@ -1754,6 +1795,7 @@ function renderCampaignCard(campaign) {
         <span class="pill ${status}">${status === "active" ? "Active" : "Paused"}</span>
       </div>
       <div class="meta">
+        ${campaign.isPrimary ? `<span class="pill active">Основная /start</span>` : ""}
         <span class="pill">${mediaCount ? `${mediaCount} post/Reels` : "Any post"}</span>
         <span class="pill">${keywordCount ? `${keywordCount} keywords` : "Any keyword"}</span>
         ${triggers.comments ? `<span class="pill">Comments</span>` : ""}
@@ -1783,10 +1825,6 @@ function renderCampaignEditor(config, campaign, existing, posts = [], mediaFiles
   const triggers = campaign.instagram?.enabledTriggers || {};
   const directMessage = campaign.instagram?.directMessage || {};
   const selectedMediaIds = new Set((campaign.mediaIds || []).map(String));
-  const inheritDefaults = campaign.inheritDefaults || {};
-  const landingMode = inheritDefaults.landing ? "default" : "custom";
-  const instagramMessageMode = inheritDefaults.instagramMessage ? "default" : "custom";
-  const telegramMode = inheritDefaults.telegramFlow ? "default" : "custom";
   const conflictCampaigns = campaigns
     .filter((item) => String(item._id || item.id) !== String(campaign._id || campaign.id))
     .map((item) => ({
@@ -1890,22 +1928,10 @@ function renderCampaignEditor(config, campaign, existing, posts = [], mediaFiles
             <input id="campaignName" name="name" type="text" value="${esc(campaign.name || "")}" placeholder="Например, Урок по халал-инвестициям" required autofocus>
           </div>
           <div style="margin-top:22px">
-            <label>Куда вести подписчика после проверки?</label>
-            <div class="choice-grid two">
-              <label class="choice-card">
-                <input type="radio" name="landingMode" value="default" ${checked(landingMode === "default")}>
-                <strong>Стандартный лендинг</strong>
-                <small>Использовать адрес из общих настроек. Рекомендуется.</small>
-              </label>
-              <label class="choice-card">
-                <input type="radio" name="landingMode" value="custom" ${checked(landingMode === "custom")}>
-                <strong>Другой лендинг</strong>
-                <small>Указать отдельную ссылку только для этой автоматизации.</small>
-              </label>
-            </div>
-            <div id="landingDetails" class="mode-details ${landingMode === "custom" ? "" : "is-hidden"}">
+            <div class="mode-details">
               <label for="landingUrl">Ссылка на лендинг</label>
-              <input id="landingUrl" name="landingUrl" type="text" value="${esc(campaign.landingUrl || config.landingUrl)}" placeholder="https://example.com/lesson">
+              <input id="landingUrl" name="landingUrl" type="text" value="${esc(campaign.landingUrl || "")}" placeholder="https://example.com/lesson" required>
+              <small>Кнопка после проверки подписки откроет именно эту страницу.</small>
             </div>
           </div>
         </section>
@@ -1948,15 +1974,11 @@ function renderCampaignEditor(config, campaign, existing, posts = [], mediaFiles
         <section class="wizard-step" data-step="2">
           <p class="step-kicker">Шаг 3 из 5</p>
           <h2>Настройте ответ в Instagram</h2>
-          <p class="step-copy">Стандартный ответ уже готов. Меняйте его только если этой кампании нужен отдельный текст или изображение.</p>
-          <div class="choice-grid two">
-            <label class="choice-card"><input type="radio" name="instagramMessageMode" value="default" ${checked(instagramMessageMode === "default")}><strong>Стандартный ответ</strong><small>Текст, кнопка и изображение берутся из общих настроек.</small></label>
-            <label class="choice-card"><input type="radio" name="instagramMessageMode" value="custom" ${checked(instagramMessageMode === "custom")}><strong>Свой ответ</strong><small>Отдельное сообщение только для этой автоматизации.</small></label>
-          </div>
-          <div id="instagramDetails" class="mode-details ${instagramMessageMode === "custom" ? "" : "is-hidden"}">
+          <p class="step-copy">Этот ответ принадлежит только этой автоматизации и не берётся из общих настроек.</p>
+          <div class="mode-details">
             <div class="row">
-              <div class="field"><label>Текст сообщения в Direct</label><textarea name="directText">${esc(directMessage.text || "")}</textarea></div>
-              <div class="field"><label>Текст кнопки</label><input name="directButtonText" type="text" value="${esc(directMessage.buttonText || "")}"></div>
+              <div class="field"><label>Текст сообщения в Direct</label><textarea name="directText" required>${esc(directMessage.text || "")}</textarea></div>
+              <div class="field"><label>Текст кнопки</label><input name="directButtonText" type="text" value="${esc(directMessage.buttonText || "")}" required></div>
               <div class="field"><label>Изображение</label>${renderMediaSelect("directImageId", campaign.instagram?.directMedia?.imageId || "", mediaFiles, "Без картинки", "image/")}</div>
             </div>
             <div id="publicReplyBlock" class="status-line conditional ${triggers.comments ? "" : "is-hidden"}">
@@ -1968,18 +1990,14 @@ function renderCampaignEditor(config, campaign, existing, posts = [], mediaFiles
 
         <section class="wizard-step" data-step="3">
           <p class="step-kicker">Шаг 4 из 5</p>
-          <h2>Выберите сценарий в Telegram</h2>
-          <p class="step-copy">В большинстве случаев достаточно стандартного сценария — тексты, канал и медиа подтянутся автоматически.</p>
-          <div class="choice-grid two">
-            <label class="choice-card"><input type="radio" name="telegramMode" value="default" ${checked(telegramMode === "default")}><strong>Стандартный сценарий</strong><small>Использовать текущие общие настройки Telegram.</small></label>
-            <label class="choice-card"><input type="radio" name="telegramMode" value="custom" ${checked(telegramMode === "custom")}><strong>Настроить отдельно</strong><small>Задать свой канал, тексты и медиа.</small></label>
-          </div>
-          <div id="telegramDetails" class="mode-details ${telegramMode === "custom" ? "" : "is-hidden"}">
+          <h2>Настройте сценарий в Telegram</h2>
+          <p class="step-copy">Канал, сообщения и медиа сохраняются внутри этой автоматизации.</p>
+          <div class="mode-details">
             <div class="row">
-              <div class="field"><label>Канал для проверки</label><input name="channelUsername" type="text" value="${esc(campaign.telegram?.channelUsername || config.telegram?.channelUsername || "")}"></div>
-              <div class="field"><label>Приветствие</label><textarea name="tgWelcome">${esc(campaign.telegramTexts?.welcome || "")}</textarea></div>
-              <div class="field"><label>Если не подписан</label><textarea name="tgNotSubscribed">${esc(campaign.telegramTexts?.notSubscribed || "")}</textarea></div>
-              <div class="field"><label>Если подписан</label><textarea name="tgSubscribed">${esc(campaign.telegramTexts?.subscribed || "")}</textarea></div>
+              <div class="field"><label>Канал для проверки</label><input name="channelUsername" type="text" value="${esc(campaign.telegram?.channelUsername || "")}" placeholder="@channel" required></div>
+              <div class="field"><label>Приветствие</label><textarea name="tgWelcome" required>${esc(campaign.telegramTexts?.welcome || "")}</textarea></div>
+              <div class="field"><label>Если не подписан</label><textarea name="tgNotSubscribed" required>${esc(campaign.telegramTexts?.notSubscribed || "")}</textarea></div>
+              <div class="field"><label>Если подписан</label><textarea name="tgSubscribed" required>${esc(campaign.telegramTexts?.subscribed || "")}</textarea></div>
             </div>
             <div class="row" style="margin-top:14px">
               <div class="field"><label>Первое фото</label>${renderMediaSelect("welcomePhoto1Id", campaign.telegramMedia?.welcomePhoto1Id || "", mediaFiles, "Без фото", "image/")}</div>
@@ -2003,6 +2021,7 @@ function renderCampaignEditor(config, campaign, existing, posts = [], mediaFiles
             <div class="review-card"><span>Переход</span><strong id="reviewLanding">—</strong></div>
           </div>
           <div id="reviewWarning" class="review-warning"></div>
+          <div class="status-line"><div><strong>Основная автоматизация для обычного /start</strong><br><small>Если пользователь откроет бота без специальной ссылки, запустится эта автоматизация. Основной может быть только одна.</small></div><label class="toggle" style="margin:0">Основная <input name="isPrimary" type="checkbox" ${checked(campaign.isPrimary)}></label></div>
           <div class="status-line"><div><strong>Статус после сохранения</strong><br><small>${existing ? "Можно временно приостановить автоматизацию." : "Новая автоматизация сразу начнет работать."}</small></div><select name="status"><option value="active" ${campaign.status !== "paused" ? "selected" : ""}>Активна</option><option value="paused" ${campaign.status === "paused" ? "selected" : ""}>На паузе</option></select></div>
         </section>
 
@@ -2033,9 +2052,6 @@ function renderCampaignEditor(config, campaign, existing, posts = [], mediaFiles
         document.getElementById(targetId).classList.toggle("is-hidden", selectedValue(name) !== value);
       }
       function syncConditionalUi() {
-        toggleDetails("landingMode", "custom", "landingDetails");
-        toggleDetails("instagramMessageMode", "custom", "instagramDetails");
-        toggleDetails("telegramMode", "custom", "telegramDetails");
         toggleDetails("postScope", "selected", "postPickerDetails");
         toggleDetails("keywordScope", "selected", "keywordDetails");
         document.getElementById("publicReplyBlock").classList.toggle("is-hidden", !form.elements.comments.checked);
@@ -2061,13 +2077,19 @@ function renderCampaignEditor(config, campaign, existing, posts = [], mediaFiles
       function validateStep(index) {
         clearError();
         if (index === 0 && !form.elements.name.value.trim()) { showError("Введите название автоматизации."); form.elements.name.focus(); return false; }
-        if (index === 0 && selectedValue("landingMode") === "custom" && !form.elements.landingUrl.value.trim()) { showError("Укажите ссылку на лендинг."); form.elements.landingUrl.focus(); return false; }
+        if (index === 0 && !form.elements.landingUrl.value.trim()) { showError("Укажите ссылку на лендинг."); form.elements.landingUrl.focus(); return false; }
         if (index === 1) {
           if (!form.elements.comments.checked && !form.elements.directMessages.checked && !form.elements.shares.checked) { showError("Выберите хотя бы одно событие: комментарий, Direct или Share / Repost."); return false; }
           syncMediaIds();
           if (selectedValue("postScope") === "selected" && !valuesList(mediaIdsInput.value).length) { showError("Выберите хотя бы одну публикацию или введите её ID вручную."); return false; }
           if (selectedValue("keywordScope") === "selected" && !valuesList(form.elements.keywords.value).length) { showError("Добавьте хотя бы одно ключевое слово."); form.elements.keywords.focus(); return false; }
         }
+        if (index === 2 && !form.elements.directText.value.trim()) { showError("Заполните текст сообщения в Direct."); form.elements.directText.focus(); return false; }
+        if (index === 2 && !form.elements.directButtonText.value.trim()) { showError("Заполните текст кнопки в Direct."); form.elements.directButtonText.focus(); return false; }
+        if (index === 3 && !form.elements.channelUsername.value.trim()) { showError("Укажите Telegram-канал для проверки подписки."); form.elements.channelUsername.focus(); return false; }
+        if (index === 3 && !form.elements.tgWelcome.value.trim()) { showError("Заполните приветствие Telegram."); form.elements.tgWelcome.focus(); return false; }
+        if (index === 3 && !form.elements.tgNotSubscribed.value.trim()) { showError("Заполните сообщение для неподписанного пользователя."); form.elements.tgNotSubscribed.focus(); return false; }
+        if (index === 3 && !form.elements.tgSubscribed.value.trim()) { showError("Заполните сообщение после подписки."); form.elements.tgSubscribed.focus(); return false; }
         return true;
       }
       function updateReview() {
@@ -2084,9 +2106,9 @@ function renderCampaignEditor(config, campaign, existing, posts = [], mediaFiles
           ? (form.elements.recipientDedupeEnabled.checked ? "; один Direct пользователю на каждый Reels" : "; повторы разрешены")
           : "";
         document.getElementById("reviewScope").textContent = (media.length ? media.length + " выбранных публикаций" : "все публикации") + "; " + (keywords.length ? keywords.length + " ключевых слов" : "любой текст") + dedupeSummary;
-        document.getElementById("reviewInstagram").textContent = selectedValue("instagramMessageMode") === "default" ? "стандартный ответ" : "собственный ответ";
-        document.getElementById("reviewTelegram").textContent = selectedValue("telegramMode") === "default" ? "стандартный сценарий" : "индивидуальный сценарий";
-        document.getElementById("reviewLanding").textContent = selectedValue("landingMode") === "default" ? "стандартный лендинг" : form.elements.landingUrl.value.trim();
+        document.getElementById("reviewInstagram").textContent = "собственный ответ";
+        document.getElementById("reviewTelegram").textContent = "индивидуальный сценарий";
+        document.getElementById("reviewLanding").textContent = form.elements.landingUrl.value.trim();
         const warnings = [];
         if (!media.length) warnings.push("Автоматизация реагирует на все публикации.");
         if (!keywords.length && (form.elements.comments.checked || form.elements.directMessages.checked)) warnings.push("Она реагирует на любой текст.");

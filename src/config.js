@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { getActiveCampaigns, getCampaignById, getCampaignByStartPayload, getStoredConfig, saveStoredConfig } from "./db.js";
+import { getStoredConfig, saveStoredConfig } from "./db.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
@@ -65,60 +65,33 @@ export async function writeConfig(config) {
 export async function readCampaigns(config = null) {
   const baseConfig = config || await readConfig();
   const configuredCampaigns = Array.isArray(baseConfig.campaigns) ? baseConfig.campaigns : [];
-
-  if (configuredCampaigns.length > 0) {
-    return configuredCampaigns
-      .map((campaign) => normalizeCampaign(campaign, baseConfig))
-      .filter((campaign) => campaign.status !== "paused");
-  }
-
-  const storedCampaigns = await getActiveCampaigns();
-  if (storedCampaigns.length > 0) {
-    return storedCampaigns.map((campaign) => normalizeCampaign(campaign, baseConfig));
-  }
-
-  return [defaultCampaignFromConfig(baseConfig)];
+  return configuredCampaigns
+    .map((campaign) => normalizeCampaign(campaign))
+    .filter((campaign) => campaign.status !== "paused")
+    .sort((a, b) => Number(b.priority || 0) - Number(a.priority || 0));
 }
 
 export async function readConfigForCampaignId(campaignId) {
   const config = await readConfig();
-  if (!campaignId || campaignId === "default") return withCampaignContext(config, defaultCampaignFromConfig(config));
-
   const configuredCampaigns = Array.isArray(config.campaigns) ? config.campaigns : [];
-  if (configuredCampaigns.length > 0) {
-    const configuredCampaign = configuredCampaigns.find((campaign) => (
-      String(campaign._id || campaign.id) === String(campaignId)
-      && campaign.status !== "paused"
-    ));
-    if (!configuredCampaign) return withCampaignContext(config, defaultCampaignFromConfig(config));
-    return mergeConfigWithCampaign(config, configuredCampaign);
-  }
-
-  const storedCampaign = await getCampaignById(campaignId);
-  if (!storedCampaign) return withCampaignContext(config, defaultCampaignFromConfig(config));
-  return mergeConfigWithCampaign(config, storedCampaign);
+  const configuredCampaign = configuredCampaigns.find((campaign) => (
+    String(campaign._id || campaign.id) === String(campaignId)
+    && campaign.status !== "paused"
+  ));
+  return configuredCampaign ? mergeConfigWithCampaign(config, configuredCampaign) : null;
 }
 
 export async function readConfigForStartPayload(payload) {
   const config = await readConfig();
   const normalizedPayload = String(payload || "").trim();
-  if (!normalizedPayload || normalizedPayload === config.telegram?.startPayload) {
-    return withCampaignContext(config, defaultCampaignFromConfig(config));
-  }
-
   const configuredCampaigns = Array.isArray(config.campaigns) ? config.campaigns : [];
-  if (configuredCampaigns.length > 0) {
-    const configuredCampaign = configuredCampaigns.find((campaign) => (
-      String(campaign.telegram?.startPayload || campaign.startPayload || "") === normalizedPayload
-      && campaign.status !== "paused"
-    ));
-    if (!configuredCampaign) return null;
-    return mergeConfigWithCampaign(config, configuredCampaign);
-  }
-
-  const storedCampaign = await getCampaignByStartPayload(normalizedPayload);
-  if (!storedCampaign) return null;
-  return mergeConfigWithCampaign(config, storedCampaign);
+  const activeCampaigns = configuredCampaigns
+    .filter((campaign) => campaign.status !== "paused")
+    .sort((a, b) => Number(b.priority || 0) - Number(a.priority || 0));
+  const configuredCampaign = normalizedPayload
+    ? activeCampaigns.find((campaign) => String(campaign.telegram?.startPayload || campaign.startPayload || "") === normalizedPayload)
+    : activeCampaigns.find((campaign) => campaign.isPrimary === true) || activeCampaigns[0];
+  return configuredCampaign ? mergeConfigWithCampaign(config, configuredCampaign) : null;
 }
 
 export function getEnv(name, fallback = "") {
@@ -163,128 +136,79 @@ function applyEnvOverrides(config) {
 }
 
 export function mergeConfigWithCampaign(config, campaign) {
-  const normalizedCampaign = normalizeCampaign(campaign, config);
+  const normalizedCampaign = normalizeCampaign(campaign);
   return withCampaignContext({
     ...config,
     landingUrl: normalizedCampaign.landingUrl,
-    telegram: {
-      ...config.telegram,
-      ...normalizedCampaign.telegram
-    },
-    telegramTexts: {
-      ...config.telegramTexts,
-      ...normalizedCampaign.telegramTexts
-    },
-    telegramMedia: {
-      ...config.telegramMedia,
-      ...normalizedCampaign.telegramMedia
-    },
+    telegram: normalizedCampaign.telegram,
+    telegramTexts: normalizedCampaign.telegramTexts,
+    telegramMedia: normalizedCampaign.telegramMedia,
     instagram: {
-      ...config.instagram,
-      enabledTriggers: {
-        ...config.instagram?.enabledTriggers,
-        ...normalizedCampaign.instagram.enabledTriggers
-      },
+      enabledTriggers: normalizedCampaign.instagram.enabledTriggers,
       keywords: normalizedCampaign.keywords,
       recipientDedupeEnabled: normalizedCampaign.instagram.recipientDedupeEnabled,
       publicReplyEnabled: normalizedCampaign.instagram.publicReplyEnabled,
       publicCommentReply: normalizedCampaign.instagram.publicCommentReply,
-      directMessage: {
-        ...config.instagram?.directMessage,
-        ...normalizedCampaign.instagram.directMessage
-      },
-      directMedia: {
-        ...config.instagram?.directMedia,
-        ...normalizedCampaign.instagram.directMedia
-      }
+      directMessage: normalizedCampaign.instagram.directMessage,
+      directMedia: normalizedCampaign.instagram.directMedia
     }
   }, normalizedCampaign);
 }
 
-function defaultCampaignFromConfig(config) {
-  return normalizeCampaign({
-    _id: "default",
-    name: "Default campaign",
-    status: "active",
-    mediaIds: [],
-    keywords: config.instagram?.keywords || [],
-    landingUrl: config.landingUrl,
-    telegram: config.telegram || {},
-    telegramTexts: config.telegramTexts || {},
-    telegramMedia: config.telegramMedia || {},
-    instagram: config.instagram || {}
-  }, config);
-}
-
-function normalizeCampaign(campaign, config) {
-  const id = String(campaign?._id || campaign?.id || "default");
+function normalizeCampaign(campaign) {
+  const id = String(campaign?._id || campaign?.id || "");
   const telegram = campaign?.telegram || {};
   const instagram = campaign?.instagram || {};
   const directMessage = instagram.directMessage || {};
-  const inheritDefaults = campaign?.inheritDefaults || {};
-  const useDefaultLanding = Boolean(inheritDefaults.landing);
-  const useDefaultInstagramMessage = Boolean(inheritDefaults.instagramMessage);
-  const useDefaultTelegramFlow = Boolean(inheritDefaults.telegramFlow);
 
   return {
     _id: id,
     id,
-    name: campaign?.name || (id === "default" ? "Default campaign" : id),
+    name: campaign?.name || id,
     status: campaign?.status || "active",
+    priority: Number(campaign?.priority || 0),
+    isPrimary: campaign?.isPrimary === true,
     mediaIds: normalizeStringArray(campaign?.mediaIds),
-    keywords: normalizeStringArray(campaign?.keywords ?? config.instagram?.keywords),
+    keywords: normalizeStringArray(campaign?.keywords),
     inheritDefaults: {
-      landing: useDefaultLanding,
-      instagramMessage: useDefaultInstagramMessage,
-      telegramFlow: useDefaultTelegramFlow
+      landing: false,
+      instagramMessage: false,
+      telegramFlow: false
     },
-    landingUrl: normalizeUrl(useDefaultLanding ? config.landingUrl : campaign?.landingUrl || config.landingUrl || ""),
+    landingUrl: normalizeUrl(campaign?.landingUrl || ""),
     telegram: {
-      channelUsername: useDefaultTelegramFlow
-        ? config.telegram?.channelUsername || ""
-        : telegram.channelUsername || campaign?.telegramChannelUsername || config.telegram?.channelUsername || "",
-      startPayload: telegram.startPayload || campaign?.startPayload || (id === "default" ? config.telegram?.startPayload || "ig" : `camp_${id}`)
+      channelUsername: telegram.channelUsername || campaign?.telegramChannelUsername || "",
+      startPayload: telegram.startPayload || campaign?.startPayload || `camp_${id}`
     },
     telegramTexts: {
-      ...config.telegramTexts,
-      ...(useDefaultTelegramFlow ? {} : campaign?.telegramTexts || {}),
-      ...(useDefaultTelegramFlow ? {} : telegram.texts || {})
+      ...(campaign?.telegramTexts || {}),
+      ...(telegram.texts || {}),
+      channelButton: campaign?.telegramTexts?.channelButton || telegram.texts?.channelButton || "Арнаға жазылу",
+      checkButton: campaign?.telegramTexts?.checkButton || telegram.texts?.checkButton || "Жазылдым",
+      landingButton: campaign?.telegramTexts?.landingButton || telegram.texts?.landingButton || "Сабақты ашу"
     },
     telegramMedia: {
-      ...config.telegramMedia,
-      ...(useDefaultTelegramFlow ? {} : campaign?.telegramMedia || {}),
-      ...(useDefaultTelegramFlow ? {} : telegram.media || {})
+      ...(campaign?.telegramMedia || {}),
+      ...(telegram.media || {})
     },
     instagram: {
       enabledTriggers: {
-        ...config.instagram?.enabledTriggers,
         ...(instagram.enabledTriggers || {}),
         ...(instagram.triggers || {}),
-        comments: instagram.comments ?? instagram.enabledTriggers?.comments ?? instagram.triggers?.comments ?? config.instagram?.enabledTriggers?.comments ?? true,
-        directMessages: instagram.directMessages ?? instagram.enabledTriggers?.directMessages ?? instagram.triggers?.directMessages ?? config.instagram?.enabledTriggers?.directMessages ?? false,
-        shares: instagram.shares ?? instagram.enabledTriggers?.shares ?? instagram.triggers?.shares ?? config.instagram?.enabledTriggers?.shares ?? false
+        comments: instagram.comments ?? instagram.enabledTriggers?.comments ?? instagram.triggers?.comments ?? true,
+        directMessages: instagram.directMessages ?? instagram.enabledTriggers?.directMessages ?? instagram.triggers?.directMessages ?? false,
+        shares: instagram.shares ?? instagram.enabledTriggers?.shares ?? instagram.triggers?.shares ?? false
       },
-      recipientDedupeEnabled: instagram.recipientDedupeEnabled ?? config.instagram?.recipientDedupeEnabled ?? true,
-      publicReplyEnabled: useDefaultInstagramMessage
-        ? config.instagram?.publicReplyEnabled ?? false
-        : instagram.publicReplyEnabled ?? config.instagram?.publicReplyEnabled ?? false,
-      publicCommentReply: useDefaultInstagramMessage
-        ? config.instagram?.publicCommentReply ?? ""
-        : instagram.publicCommentReply ?? config.instagram?.publicCommentReply ?? "",
+      recipientDedupeEnabled: instagram.recipientDedupeEnabled ?? true,
+      publicReplyEnabled: instagram.publicReplyEnabled ?? false,
+      publicCommentReply: instagram.publicCommentReply ?? "",
       directMessage: {
-        text: useDefaultInstagramMessage
-          ? config.instagram?.directMessage?.text || ""
-          : directMessage.text || instagram.privateReplyText || config.instagram?.directMessage?.text || "",
-        buttonText: useDefaultInstagramMessage
-          ? config.instagram?.directMessage?.buttonText || "Open"
-          : directMessage.buttonText || instagram.buttonText || config.instagram?.directMessage?.buttonText || "Open"
+        text: directMessage.text || instagram.privateReplyText || "",
+        buttonText: directMessage.buttonText || instagram.buttonText || ""
       },
       directMedia: {
-        ...config.instagram?.directMedia,
-        ...(useDefaultInstagramMessage ? {} : instagram.directMedia || {}),
-        imageId: useDefaultInstagramMessage
-          ? config.instagram?.directMedia?.imageId || ""
-          : instagram.imageId || instagram.directMedia?.imageId || config.instagram?.directMedia?.imageId || ""
+        ...(instagram.directMedia || {}),
+        imageId: instagram.imageId || instagram.directMedia?.imageId || ""
       }
     }
   };
@@ -296,7 +220,8 @@ function withCampaignContext(config, campaign) {
     campaign: {
       id: campaign.id,
       name: campaign.name,
-      mediaIds: campaign.mediaIds
+      mediaIds: campaign.mediaIds,
+      isPrimary: campaign.isPrimary
     }
   };
 }
