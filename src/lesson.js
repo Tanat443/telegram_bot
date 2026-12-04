@@ -170,6 +170,9 @@ function vimeoEmbedUrl(value) {
     embed.searchParams.set("muted", "1");
     embed.searchParams.set("autopause", "0");
     embed.searchParams.set("playsinline", "1");
+    embed.searchParams.set("title", "0");
+    embed.searchParams.set("byline", "0");
+    embed.searchParams.set("portrait", "0");
     return embed.toString();
   } catch {
     return "";
