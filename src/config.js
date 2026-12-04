@@ -64,26 +64,39 @@ export async function writeConfig(config) {
 
 export async function readCampaigns(config = null) {
   const baseConfig = config || await readConfig();
-  const storedCampaigns = await getActiveCampaigns();
   const configuredCampaigns = Array.isArray(baseConfig.campaigns) ? baseConfig.campaigns : [];
-  const campaigns = storedCampaigns.length > 0 ? storedCampaigns : configuredCampaigns;
 
-  if (campaigns.length === 0) return [defaultCampaignFromConfig(baseConfig)];
-  return campaigns.map((campaign) => normalizeCampaign(campaign, baseConfig));
+  if (configuredCampaigns.length > 0) {
+    return configuredCampaigns
+      .map((campaign) => normalizeCampaign(campaign, baseConfig))
+      .filter((campaign) => campaign.status !== "paused");
+  }
+
+  const storedCampaigns = await getActiveCampaigns();
+  if (storedCampaigns.length > 0) {
+    return storedCampaigns.map((campaign) => normalizeCampaign(campaign, baseConfig));
+  }
+
+  return [defaultCampaignFromConfig(baseConfig)];
 }
 
 export async function readConfigForCampaignId(campaignId) {
   const config = await readConfig();
   if (!campaignId || campaignId === "default") return withCampaignContext(config, defaultCampaignFromConfig(config));
 
-  const storedCampaign = await getCampaignById(campaignId);
-  const configuredCampaign = Array.isArray(config.campaigns)
-    ? config.campaigns.find((campaign) => String(campaign._id || campaign.id) === String(campaignId))
-    : null;
-  const campaign = storedCampaign || configuredCampaign;
-  if (!campaign) return withCampaignContext(config, defaultCampaignFromConfig(config));
+  const configuredCampaigns = Array.isArray(config.campaigns) ? config.campaigns : [];
+  if (configuredCampaigns.length > 0) {
+    const configuredCampaign = configuredCampaigns.find((campaign) => (
+      String(campaign._id || campaign.id) === String(campaignId)
+      && campaign.status !== "paused"
+    ));
+    if (!configuredCampaign) return withCampaignContext(config, defaultCampaignFromConfig(config));
+    return mergeConfigWithCampaign(config, configuredCampaign);
+  }
 
-  return mergeConfigWithCampaign(config, normalizeCampaign(campaign, config));
+  const storedCampaign = await getCampaignById(campaignId);
+  if (!storedCampaign) return withCampaignContext(config, defaultCampaignFromConfig(config));
+  return mergeConfigWithCampaign(config, storedCampaign);
 }
 
 export async function readConfigForStartPayload(payload) {
@@ -93,14 +106,19 @@ export async function readConfigForStartPayload(payload) {
     return withCampaignContext(config, defaultCampaignFromConfig(config));
   }
 
-  const storedCampaign = await getCampaignByStartPayload(normalizedPayload);
-  const configuredCampaign = Array.isArray(config.campaigns)
-    ? config.campaigns.find((campaign) => String(campaign.telegram?.startPayload || campaign.startPayload || "") === normalizedPayload)
-    : null;
-  const campaign = storedCampaign || configuredCampaign;
-  if (!campaign) return withCampaignContext(config, defaultCampaignFromConfig(config));
+  const configuredCampaigns = Array.isArray(config.campaigns) ? config.campaigns : [];
+  if (configuredCampaigns.length > 0) {
+    const configuredCampaign = configuredCampaigns.find((campaign) => (
+      String(campaign.telegram?.startPayload || campaign.startPayload || "") === normalizedPayload
+      && campaign.status !== "paused"
+    ));
+    if (!configuredCampaign) return null;
+    return mergeConfigWithCampaign(config, configuredCampaign);
+  }
 
-  return mergeConfigWithCampaign(config, normalizeCampaign(campaign, config));
+  const storedCampaign = await getCampaignByStartPayload(normalizedPayload);
+  if (!storedCampaign) return null;
+  return mergeConfigWithCampaign(config, storedCampaign);
 }
 
 export function getEnv(name, fallback = "") {

@@ -83,6 +83,20 @@ export class TelegramBot {
     if (text.startsWith("/start")) {
       const startPayload = parseStartPayload(text);
       const config = await readConfigForStartPayload(startPayload);
+      if (!config) {
+        console.log(`Telegram /start ignored for inactive or unknown campaign: payload=${startPayload}; user=${message.from?.id}`);
+        await recordEvent("telegram_start_invalid", {
+          telegramId: message.from?.id,
+          chatId: message.chat.id,
+          text,
+          startPayload
+        });
+        await this.api("sendMessage", {
+          chat_id: message.chat.id,
+          text: "Бұл сілтеме енді белсенді емес. Instagram-ға оралып, жаңа сілтемені алыңыз."
+        });
+        return;
+      }
       console.log(`Telegram /start from ${message.from?.id}; campaign=${config.campaign?.id || "default"}`);
       await upsertTelegramUser(message.from, {
         lastStartAt: new Date(),
