@@ -229,7 +229,7 @@ function isTelegramWebhookPath(pathname) {
 }
 
 async function handleLessonConsultation(req, res) {
-  const form = await readForm(req);
+  const form = await readForm(req, ["barriers"]);
   if (form.website) {
     res.writeHead(303, { location: "/lesson?sent=1" });
     res.end();
@@ -239,13 +239,29 @@ async function handleLessonConsultation(req, res) {
   const values = {
     name: String(form.name || "").trim().slice(0, 80),
     contact: String(form.contact || "").trim().slice(0, 24),
+    occupation: String(form.occupation || "").trim().slice(0, 120),
+    income: String(form.income || "").trim().slice(0, 40),
+    savings: String(form.savings || "").trim().slice(0, 40),
     experience: String(form.experience || "").trim().slice(0, 40),
-    goal: String(form.goal || "").trim().slice(0, 40)
+    barriers: Array.isArray(form.barriers) ? form.barriers.map((value) => String(value).trim().slice(0, 60)) : [],
+    barrierOther: String(form.barrierOther || "").trim().slice(0, 240),
+    city: String(form.city || "").trim().slice(0, 80)
   };
-  const allowedExperience = new Set(["none", "account", "tried", "portfolio"]);
-  const allowedGoals = new Set(["capital", "halal", "income", "manage"]);
+  const allowedRanges = new Set(["under_500k", "500k_1m", "1m_2m", "over_2m"]);
+  const allowedExperience = new Set(["none", "under_6m", "over_6m"]);
+  const allowedBarriers = new Set(["dont_know_start", "fear_loss", "dont_know_halal", "no_results", "dont_know_timing"]);
+  values.barriers = [...new Set(values.barriers.filter((value) => allowedBarriers.has(value)))];
   let error = "";
-  if (!values.name || !values.contact || !allowedExperience.has(values.experience) || !allowedGoals.has(values.goal)) {
+  if (
+    !values.name ||
+    !values.contact ||
+    !values.occupation ||
+    !allowedRanges.has(values.income) ||
+    !allowedRanges.has(values.savings) ||
+    !allowedExperience.has(values.experience) ||
+    (!values.barriers.length && !values.barrierOther) ||
+    !values.city
+  ) {
     error = "Барлық міндетті жолды толтыр.";
   } else if (!hasMongo()) {
     error = "Өтінімді сақтау қызметі уақытша қолжетімсіз. Кейінірек қайталап көр.";
@@ -281,17 +297,23 @@ async function sendConsultationLeadToGoogleSheets(values, leadId) {
   const webhookUrl = String(getEnv("GOOGLE_SHEETS_WEBHOOK_URL") || "").trim();
   if (!webhookUrl) return false;
 
+  const rangeLabels = {
+    under_500k: "500 000 теңгеге дейін",
+    "500k_1m": "500 000 – 1 000 000 теңге",
+    "1m_2m": "1 000 000 – 2 000 000 теңге",
+    over_2m: "2 000 000 теңгеден жоғары"
+  };
   const experienceLabels = {
     none: "Әлі бастаған жоқпын",
-    account: "Брокерлік шотым бар, бірақ неден бастарымды білмеймін",
-    tried: "Инвестиция жасап көрдім, нақты жүйем жоқ",
-    portfolio: "Портфелім бар, білімімді тереңдеткім келеді"
+    under_6m: "6 айға жетпеді",
+    over_6m: "6 айдан асты"
   };
-  const goalLabels = {
-    capital: "Өзіме немесе балама ұзақ мерзімге капитал жинау",
-    halal: "Жинағымды халал жолмен инвестициялау",
-    income: "Қосымша табыс мүмкіндіктерін зерттеу",
-    manage: "Қазіргі портфелімді басқаруды үйрену"
+  const barrierLabels = {
+    dont_know_start: "Инвестицияны неден бастарымды білмеймін",
+    fear_loss: "Ақшамды жоғалтып алудан қорқамын",
+    dont_know_halal: "Халал акцияларды қалай табуды білмеймін",
+    no_results: "Инвестиция жасап жүрмін, бірақ нәтиже жоқ",
+    dont_know_timing: "Акцияны қашан алып, қашан сату керегін білмеймін"
   };
   const response = await fetch(webhookUrl, {
     method: "POST",
@@ -303,24 +325,30 @@ async function sendConsultationLeadToGoogleSheets(values, leadId) {
       source: "lesson",
       name: values.name,
       contact: values.contact,
+      occupation: values.occupation,
+      income: rangeLabels[values.income] || values.income,
+      incomeCode: values.income,
+      savings: rangeLabels[values.savings] || values.savings,
+      savingsCode: values.savings,
       experience: experienceLabels[values.experience] || values.experience,
       experienceCode: values.experience,
-      goal: goalLabels[values.goal] || values.goal,
-      goalCode: values.goal
+      barriers: values.barriers.map((value) => barrierLabels[value] || value),
+      barrierCodes: values.barriers,
+      barrierOther: values.barrierOther,
+      city: values.city
     }),
     signal: AbortSignal.timeout(10_000)
   });
   const responseText = await response.text();
   if (!response.ok) throw new Error(`HTTP ${response.status}: ${responseText.slice(0, 300)}`);
-  if (responseText) {
-    try {
-      const result = JSON.parse(responseText);
-      if (result?.ok === false) throw new Error(result.error || "Google Sheets webhook rejected the lead");
-    } catch (error) {
-      if (error instanceof SyntaxError) return true;
-      throw error;
-    }
+  if (!responseText) throw new Error("Google Sheets webhook returned an empty response");
+  let result;
+  try {
+    result = JSON.parse(responseText);
+  } catch {
+    throw new Error(`Google Sheets webhook returned invalid JSON: ${responseText.slice(0, 300)}`);
   }
+  if (result?.ok !== true) throw new Error(result?.error || "Google Sheets webhook rejected the lead");
   return true;
 }
 
@@ -2926,9 +2954,12 @@ async function readJson(req) {
   return text ? JSON.parse(text) : {};
 }
 
-async function readForm(req) {
+async function readForm(req, multiFields = []) {
   const text = await readText(req);
-  return Object.fromEntries(new URLSearchParams(text));
+  const params = new URLSearchParams(text);
+  const result = Object.fromEntries(params);
+  for (const field of multiFields) result[field] = params.getAll(field);
+  return result;
 }
 
 async function readFormData(req) {
