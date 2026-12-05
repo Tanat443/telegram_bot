@@ -282,7 +282,7 @@ export class TelegramBot {
         { text: config.telegramTexts.landingButton, url: landingUrl }
       ]]
     };
-    const text = `${config.telegramTexts.subscribed}\n${landingUrl}`;
+    const text = config.telegramTexts.subscribed;
     const imageId = config.telegramMedia?.subscribedPhotoId || "";
     console.log(`Telegram subscribed response: subscribedPhotoId=${imageId || "empty"}`);
     await recordEvent("telegram_subscribed_response_started", {

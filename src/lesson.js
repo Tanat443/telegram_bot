@@ -16,28 +16,26 @@ export function renderLessonPage({ videoUrl = "", posterUrl = "", sent = false, 
     body { color:var(--ink); background:radial-gradient(circle at 85% 5%,rgba(223,243,109,.45),transparent 31rem),radial-gradient(circle at 0 100%,rgba(239,134,93,.16),transparent 28rem),var(--paper); font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
     body::before { content:""; position:fixed; inset:0; pointer-events:none; opacity:.18; background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.12'/%3E%3C/svg%3E"); z-index:20; }
     button, input { font:inherit; }
-    .lesson { width:min(1560px,100%); min-height:100svh; margin:0 auto; padding:clamp(22px,3vw,48px); display:grid; grid-template-columns:minmax(440px,.9fr) minmax(560px,1.1fr); grid-template-rows:minmax(0,1fr) auto; gap:clamp(24px,3vw,50px); overflow:hidden; position:relative; }
-    .copy { align-self:center; max-width:680px; position:relative; z-index:1; }
-    .eyebrow { display:inline-flex; align-items:center; gap:12px; color:var(--green); font-size:clamp(13px,1.1vw,17px); font-weight:900; letter-spacing:.14em; text-transform:uppercase; }
-    .eyebrow::before { content:""; width:42px; height:3px; background:var(--orange); }
-    h1 { max-width:740px; margin:clamp(18px,2vh,28px) 0; font-size:clamp(46px,5vw,82px); line-height:.94; letter-spacing:-.065em; font-weight:880; }
+    .lesson { width:min(1180px,100%); min-height:100svh; margin:0 auto; padding:clamp(18px,2.3vw,34px) clamp(16px,3vw,36px) 18px; display:flex; flex-direction:column; align-items:center; gap:clamp(14px,2vh,22px); position:relative; }
+    .copy { width:100%; text-align:center; position:relative; z-index:1; }
+    .eyebrow { display:inline-flex; align-items:center; justify-content:center; min-height:42px; padding:9px 24px; border:1px solid rgba(22,63,49,.36); border-radius:999px; color:var(--green); background:rgba(255,253,247,.52); font-size:clamp(13px,1.1vw,16px); font-weight:900; letter-spacing:.14em; text-transform:uppercase; }
+    h1 { max-width:1050px; margin:clamp(13px,1.7vh,22px) auto 10px; font-size:clamp(42px,4.8vw,70px); line-height:.94; letter-spacing:-.06em; font-weight:880; }
     h1 span { color:var(--green); }
-    .lead { max-width:660px; margin:0; color:var(--muted); font-size:clamp(17px,1.45vw,23px); line-height:1.5; }
-    .consultation-copy { margin-top:clamp(26px,4vh,46px); padding-top:clamp(22px,3vh,34px); border-top:1px solid var(--line); }
-    .consultation-copy h2 { max-width:650px; margin:0 0 12px; font-size:clamp(25px,2.2vw,38px); line-height:1.04; letter-spacing:-.045em; }
-    .consultation-copy p { max-width:650px; margin:7px 0; color:var(--muted); font-size:clamp(14px,1.05vw,17px); line-height:1.45; }
-    .cta-row { display:flex; align-items:center; gap:18px; margin-top:22px; }
+    .lead { max-width:900px; margin:0 auto; color:var(--muted); font-size:clamp(16px,1.45vw,22px); line-height:1.35; font-weight:650; }
     .button { border:0; border-radius:999px; min-height:58px; padding:16px 24px; color:#fff; background:var(--green); box-shadow:0 17px 42px rgba(22,63,49,.24); font-weight:850; cursor:pointer; transition:transform .2s ease,box-shadow .2s ease; }
     .button:hover { transform:translateY(-2px); box-shadow:0 21px 48px rgba(22,63,49,.3); }
-    .micro { max-width:230px; color:var(--muted); font-size:12px; line-height:1.4; }
-    .video-column { min-width:0; min-height:0; display:flex; align-items:center; }
+    .video-column { width:min(920px,calc(177.7svh - 613px),100%); min-width:0; display:flex; align-items:center; justify-content:center; }
     .video-shell { width:100%; padding:12px; border-radius:34px; background:#081712; box-shadow:var(--shadow); position:relative; overflow:hidden; }
     .video-label { position:absolute; left:30px; top:30px; z-index:2; padding:9px 13px; border-radius:999px; color:#fff; background:rgba(8,23,18,.74); backdrop-filter:blur(12px); font-size:12px; font-weight:900; letter-spacing:.1em; }
-    .video-shell video, .video-shell iframe { width:100%; max-height:calc(100svh - 150px); aspect-ratio:16/9; display:block; border:0; border-radius:24px; background:#06100c; }
-    .video-empty { width:100%; aspect-ratio:16/9; max-height:calc(100svh - 150px); border-radius:24px; display:grid; place-items:center; color:#fff; background:radial-gradient(circle at center,#265241,#06100c 70%); }
+    .video-shell video, .video-shell iframe { width:100%; aspect-ratio:16/9; display:block; border:0; border-radius:24px; background:#06100c; }
+    .video-empty { width:100%; aspect-ratio:16/9; border-radius:24px; display:grid; place-items:center; color:#fff; background:radial-gradient(circle at center,#265241,#06100c 70%); }
     .video-empty span { width:96px; height:96px; border-radius:50%; display:grid; place-items:center; background:var(--lime); color:var(--green); font-size:35px; padding-left:6px; }
-    .risk { grid-column:1/-1; display:flex; justify-content:space-between; gap:28px; padding-top:18px; border-top:1px solid var(--line); color:var(--muted); font-size:12px; }
-    .risk strong { color:var(--ink); white-space:nowrap; }
+    .cta-panel { width:100%; min-height:112px; padding:20px clamp(22px,4vw,52px); border-radius:28px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; color:#fff; background:linear-gradient(135deg,#123f30,#075943); box-shadow:0 24px 60px rgba(18,63,48,.2); }
+    .cta-panel .button { min-width:min(460px,100%); color:var(--green); background:linear-gradient(135deg,#effc9d,var(--lime)); box-shadow:0 16px 38px rgba(223,243,109,.18); font-size:clamp(16px,1.4vw,20px); }
+    .cta-panel .button:hover { box-shadow:0 20px 45px rgba(223,243,109,.26); }
+    .duration { margin:0; color:rgba(255,255,255,.82); font-size:clamp(14px,1.15vw,17px); font-weight:750; }
+    .risk { width:100%; display:flex; justify-content:center; gap:7px; color:var(--muted); font-size:12px; text-align:center; }
+    .risk strong { color:var(--ink); }
     dialog { width:min(760px,calc(100% - 28px)); max-height:min(880px,calc(100svh - 28px)); padding:0; border:0; border-radius:28px; color:var(--ink); background:var(--surface); box-shadow:0 36px 110px rgba(5,27,19,.34); overflow:hidden; }
     dialog::backdrop { background:rgba(7,24,18,.64); backdrop-filter:blur(10px); }
     .modal-scroll { max-height:min(880px,calc(100svh - 28px)); overflow-y:auto; padding:clamp(28px,5vw,54px); }
@@ -59,22 +57,20 @@ export function renderLessonPage({ videoUrl = "", posterUrl = "", sent = false, 
     .success { text-align:center; padding:64px 20px; }
     .success-mark { width:78px; height:78px; margin:0 auto 22px; border-radius:50%; display:grid; place-items:center; color:var(--green); background:var(--lime); font-size:36px; font-weight:900; }
     .success h2 { margin:0; font-size:34px; letter-spacing:-.04em; }
-    @media (min-width:781px) and (max-height:950px) {
+    @media (min-width:781px) and (max-height:820px) {
       html, body { overflow:hidden; }
-      .lesson { height:100svh; min-height:0; padding:24px 36px 18px; gap:20px 42px; }
-      .copy { min-height:0; }
-      h1 { margin:13px 0 16px; font-size:clamp(44px,4.45vw,68px); }
-      .lead { font-size:clamp(16px,1.2vw,19px); }
-      .consultation-copy { margin-top:20px; padding-top:18px; }
-      .consultation-copy h2 { margin-bottom:8px; font-size:clamp(24px,1.9vw,31px); }
-      .consultation-copy p { margin:5px 0; font-size:clamp(13px,.95vw,15px); }
-      .cta-row { margin-top:16px; }
-      .button { min-height:52px; padding:13px 21px; }
-      .risk { padding-top:10px; }
+      .lesson { height:100svh; min-height:0; padding:14px 28px 10px; gap:10px; }
+      .eyebrow { min-height:36px; padding:6px 20px; }
+      h1 { margin:8px auto 6px; font-size:clamp(36px,4vw,54px); }
+      .lead { font-size:clamp(14px,1.1vw,17px); }
+      .video-column { width:min(760px,calc(177.7svh - 506px),100%); }
+      .video-shell { padding:8px; border-radius:26px; }
+      .video-shell video,.video-shell iframe,.video-empty { border-radius:19px; }
+      .cta-panel { min-height:88px; padding:12px 24px; gap:5px; }
+      .cta-panel .button { min-height:46px; padding:10px 20px; }
     }
-    @media (max-width:1050px) { .lesson { grid-template-columns:1fr 1fr; padding:24px; gap:24px; } h1 { font-size:clamp(42px,5.7vw,64px); } .consultation-copy { margin-top:24px; padding-top:20px; } .consultation-copy h2 { font-size:26px; } }
-    @media (max-width:780px) { .lesson { min-height:100svh; height:auto; grid-template-columns:1fr; grid-template-rows:auto auto auto; overflow:visible; padding:22px 16px; } .copy { max-width:none; } h1 { max-width:680px; font-size:clamp(43px,12vw,66px); } .lead { font-size:16px; } .video-column { grid-row:2; } .video-shell video,.video-shell iframe,.video-empty { max-height:none; } .risk { grid-column:1; } }
-    @media (max-width:520px) { h1 { font-size:42px; } .cta-row,.risk { display:grid; } .button { width:100%; } .micro { max-width:none; } .video-shell { padding:7px; border-radius:22px; } .video-shell video,.video-shell iframe,.video-empty { border-radius:16px; } .video-label { left:18px; top:18px; } .modal-scroll { padding:28px 20px; } }
+    @media (max-width:780px) { .lesson { min-height:100svh; height:auto; overflow:visible; padding:20px 14px 14px; gap:16px; } h1 { max-width:680px; font-size:clamp(38px,11vw,58px); } .lead { max-width:620px; font-size:16px; } .lead br { display:none; } .video-column { width:100%; } .cta-panel { border-radius:22px; } }
+    @media (max-width:520px) { .eyebrow { min-height:38px; padding:7px 18px; } h1 { font-size:38px; } .button { width:100%; } .video-shell { padding:7px; border-radius:22px; } .video-shell video,.video-shell iframe,.video-empty { border-radius:16px; } .video-label { left:18px; top:18px; } .cta-panel { min-height:104px; padding:16px; } .risk { display:grid; gap:2px; } .modal-scroll { padding:28px 20px; } }
     @media (prefers-reduced-motion:reduce) { * { transition:none!important; } }
   </style>
 </head>
@@ -83,19 +79,14 @@ export function renderLessonPage({ videoUrl = "", posterUrl = "", sent = false, 
     <section class="copy">
       <div class="eyebrow">Тегін сабақ</div>
       <h1>Алғашқы акцияңды алмас бұрын: <span>халал инвестицияға 5 қадам</span></h1>
-      <p class="lead">Инвестицияны неден бастау, халал акцияны қалай тексеру және қандай қателерден сақтану керегін осы сабақта түсіндірдім.</p>
-      <div class="consultation-copy">
-        <h2>Өзіңнің неден бастауың керегін білгің келе ме?</h2>
-        <p>Тегін консультацияда мақсатыңды, тәжірибеңді және инвестицияға қатысты сұрақтарыңды бірге талқылаймыз.</p>
-        <p>Саған сәйкес келсе, 5 айлық сүйемелдеу бағдарламасының форматы мен шарттарын түсіндіремін.</p>
-        <div class="cta-row">
-          <button class="button" type="button" data-open-consultation>Тегін консультацияға жазылу</button>
-          <span class="micro">Қысқа сауалнаманы толтыр — кездесуге дайындалуыма көмектеседі.</span>
-        </div>
-      </div>
+      <p class="lead">Қалай 500 000 теңгемен бастап, халал акциялар арқылы ұзақ<br>мерзімде пассивті табысқа шуғуға болады?</p>
     </section>
     <section class="video-column" aria-label="Сабақ видеосы">
       <div class="video-shell"><div class="video-label">Сабақ видеосы</div>${renderVideo(lessonVideoUrl, posterUrl)}</div>
+    </section>
+    <section class="cta-panel" aria-label="Тегін консультацияға жазылу">
+      <button class="button" type="button" data-open-consultation>Тегін консультацияға жазылу</button>
+      <p class="duration">30–40 минут · Онлайн</p>
     </section>
     <footer class="risk"><strong>Инвестицияда шығын тәуекелі бар.</strong><span>Табысқа кепілдік берілмейді.</span></footer>
   </main>

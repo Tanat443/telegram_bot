@@ -261,9 +261,67 @@ async function handleLessonConsultation(req, res) {
   }
 
   const leadId = await saveConsultationLead(values);
-  await recordEvent("lesson_consultation_submitted", { leadId });
+  let googleSheetsStatus = "not_configured";
+  try {
+    if (await sendConsultationLeadToGoogleSheets(values, leadId)) googleSheetsStatus = "sent";
+  } catch (sheetError) {
+    googleSheetsStatus = "failed";
+    console.error(`Google Sheets lead sync failed: ${sheetError.message}`);
+    await recordEvent("lesson_consultation_google_sheets_failed", {
+      leadId,
+      error: String(sheetError.message || sheetError).slice(0, 1000)
+    });
+  }
+  await recordEvent("lesson_consultation_submitted", { leadId, googleSheetsStatus });
   res.writeHead(303, { location: "/lesson?sent=1" });
   res.end();
+}
+
+async function sendConsultationLeadToGoogleSheets(values, leadId) {
+  const webhookUrl = String(getEnv("GOOGLE_SHEETS_WEBHOOK_URL") || "").trim();
+  if (!webhookUrl) return false;
+
+  const experienceLabels = {
+    none: "Әлі бастаған жоқпын",
+    account: "Брокерлік шотым бар, бірақ неден бастарымды білмеймін",
+    tried: "Инвестиция жасап көрдім, нақты жүйем жоқ",
+    portfolio: "Портфелім бар, білімімді тереңдеткім келеді"
+  };
+  const goalLabels = {
+    capital: "Өзіме немесе балама ұзақ мерзімге капитал жинау",
+    halal: "Жинағымды халал жолмен инвестициялау",
+    income: "Қосымша табыс мүмкіндіктерін зерттеу",
+    manage: "Қазіргі портфелімді басқаруды үйрену"
+  };
+  const response = await fetch(webhookUrl, {
+    method: "POST",
+    headers: { "content-type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({
+      secret: getEnv("GOOGLE_SHEETS_WEBHOOK_SECRET"),
+      submittedAt: new Date().toISOString(),
+      leadId: leadId || "",
+      source: "lesson",
+      name: values.name,
+      contact: values.contact,
+      experience: experienceLabels[values.experience] || values.experience,
+      experienceCode: values.experience,
+      goal: goalLabels[values.goal] || values.goal,
+      goalCode: values.goal
+    }),
+    signal: AbortSignal.timeout(10_000)
+  });
+  const responseText = await response.text();
+  if (!response.ok) throw new Error(`HTTP ${response.status}: ${responseText.slice(0, 300)}`);
+  if (responseText) {
+    try {
+      const result = JSON.parse(responseText);
+      if (result?.ok === false) throw new Error(result.error || "Google Sheets webhook rejected the lead");
+    } catch (error) {
+      if (error instanceof SyntaxError) return true;
+      throw error;
+    }
+  }
+  return true;
 }
 
 function shouldUseTelegramPolling() {
