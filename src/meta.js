@@ -3,6 +3,9 @@ import { mergeConfigWithCampaign, readCampaigns } from "./config.js";
 
 const WHATSAPP_NUMBER = "77065130979";
 const WHATSAPP_MESSAGE = "Сәлеметсіз бе? Жеке кеңеске жазылғым келеді.";
+const META_CARD_TITLE_MAX = 80;
+const META_CARD_TEXT_MAX = 80;
+const META_BUTTON_TITLE_MAX = 20;
 
 export class MetaClient {
   constructor({ accessToken, apiVersion, graphBaseUrl, publicBaseUrl, configProvider, telegramBot }) {
@@ -217,7 +220,7 @@ export class MetaClient {
     const imageId = config.instagram.directMedia?.imageId;
     const button = this.directButton(config);
     if (imageId && this.publicBaseUrl) {
-      const cardText = splitMetaCardText(config.instagram.directMessage.text);
+      const cardText = metaCardText(config.instagram.directMessage);
       return {
         attachment: {
           type: "template",
@@ -243,12 +246,13 @@ export class MetaClient {
 
   instagramButtonMessage(config) {
     const button = this.directButton(config);
+    const cardText = metaCardText(config.instagram.directMessage);
     return {
       attachment: {
         type: "template",
         payload: {
           template_type: "button",
-          text: config.instagram.directMessage.text,
+          text: [cardText.title, cardText.subtitle].filter(Boolean).join("\n\n"),
           buttons: [{
             type: "web_url",
             title: button.title,
@@ -270,7 +274,7 @@ export class MetaClient {
     }
 
     return {
-      title: config.instagram.directMessage.buttonText,
+      title: truncateForMeta(config.instagram.directMessage.buttonText, META_BUTTON_TITLE_MAX),
       url: this.telegramBot.getStartUrl(config.telegram.startPayload)
     };
   }
@@ -394,15 +398,24 @@ function truncateForMeta(text, maxLength) {
   return value.length > maxLength ? `${value.slice(0, maxLength - 3)}...` : value;
 }
 
-function splitMetaCardText(text) {
-  const value = String(text || "").replace(/\s+/g, " ").trim();
-  if (value.length <= 80) return { title: value || "Сообщение", subtitle: "" };
+function metaCardText(directMessage = {}) {
+  const explicitTitle = String(directMessage.title || "").replace(/\s+/g, " ").trim();
+  const text = String(directMessage.text || "").replace(/\s+/g, " ").trim();
+  if (explicitTitle) {
+    return {
+      title: truncateForMeta(explicitTitle, META_CARD_TITLE_MAX),
+      subtitle: truncateForMeta(text, META_CARD_TEXT_MAX)
+    };
+  }
 
-  const firstChunk = value.slice(0, 80);
+  const value = text;
+  if (value.length <= META_CARD_TITLE_MAX) return { title: value || "Сообщение", subtitle: "" };
+
+  const firstChunk = value.slice(0, META_CARD_TITLE_MAX);
   const wordBoundary = firstChunk.lastIndexOf(" ");
-  const splitAt = wordBoundary >= 48 ? wordBoundary : 80;
+  const splitAt = wordBoundary >= 48 ? wordBoundary : META_CARD_TITLE_MAX;
   return {
     title: value.slice(0, splitAt).trim(),
-    subtitle: truncateForMeta(value.slice(splitAt).trim(), 80)
+    subtitle: truncateForMeta(value.slice(splitAt).trim(), META_CARD_TEXT_MAX)
   };
 }

@@ -112,6 +112,12 @@ export function normalizeUrl(url) {
 
 function applyEnvOverrides(config) {
   config.instagram = config.instagram || {};
+  const directMessage = config.instagram.directMessage || {};
+  config.instagram.directMessage = {
+    ...directMessage,
+    ...normalizeDirectMessageContent(directMessage, config.instagram.privateReplyText),
+    buttonText: directMessage.buttonText || config.instagram.buttonText || ""
+  };
   config.instagram.directMedia = config.instagram.directMedia || { imageId: "" };
   config.telegramMedia = config.telegramMedia || {};
   config.telegramMedia.welcomePhoto1Id = config.telegramMedia.welcomePhoto1Id || config.telegramMedia.welcomeImageId || "";
@@ -160,6 +166,7 @@ function normalizeCampaign(campaign) {
   const telegram = campaign?.telegram || {};
   const instagram = campaign?.instagram || {};
   const directMessage = instagram.directMessage || {};
+  const directMessageContent = normalizeDirectMessageContent(directMessage, instagram.privateReplyText);
 
   return {
     _id: id,
@@ -203,7 +210,8 @@ function normalizeCampaign(campaign) {
       publicReplyEnabled: instagram.publicReplyEnabled ?? false,
       publicCommentReply: instagram.publicCommentReply ?? "",
       directMessage: {
-        text: directMessage.text || instagram.privateReplyText || "",
+        title: directMessageContent.title,
+        text: directMessageContent.text,
         buttonText: directMessage.buttonText || instagram.buttonText || ""
       },
       directMedia: {
@@ -211,6 +219,21 @@ function normalizeCampaign(campaign) {
         imageId: instagram.imageId || instagram.directMedia?.imageId || ""
       }
     }
+  };
+}
+
+function normalizeDirectMessageContent(directMessage = {}, fallbackText = "") {
+  const explicitTitle = String(directMessage?.title || "").trim();
+  const text = String(directMessage?.text || fallbackText || "").replace(/\s+/g, " ").trim();
+  if (explicitTitle) return { title: explicitTitle, text };
+  if (!text) return { title: "", text: "" };
+
+  const firstChunk = text.slice(0, 80);
+  const wordBoundary = firstChunk.lastIndexOf(" ");
+  const splitAt = text.length > 80 && wordBoundary >= 48 ? wordBoundary : Math.min(text.length, 80);
+  return {
+    title: text.slice(0, splitAt).trim(),
+    text: text.slice(splitAt).trim().slice(0, 80)
   };
 }
 

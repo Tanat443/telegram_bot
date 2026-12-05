@@ -23,6 +23,9 @@ const MAX_VIDEO_UPLOAD_BYTES = 4 * 1024 * 1024;
 const TARGET_IMAGE_BYTES = 1.2 * 1024 * 1024;
 const MAX_IMAGE_SIDE = 1600;
 const MAX_ADMIN_UPLOAD_FIELDS = 10;
+const META_CARD_TITLE_MAX = 80;
+const META_CARD_TEXT_MAX = 80;
+const META_BUTTON_TITLE_MAX = 20;
 
 const telegram = new TelegramBot({
   token: telegramToken,
@@ -577,6 +580,7 @@ async function handleCampaignEditor(req, res, campaignId) {
   const requiredFields = [
     [nextCampaign.name, "Укажите название автоматизации."],
     [nextCampaign.landingUrl, "Укажите ссылку на лендинг."],
+    [nextCampaign.instagram?.directMessage?.title, "Заполните заголовок сообщения в Direct."],
     [nextCampaign.instagram?.directMessage?.text, "Заполните текст сообщения в Direct."],
     [nextCampaign.instagram?.directMessage?.buttonText, "Заполните текст кнопки в Direct."],
     [nextCampaign.telegram?.channelUsername, "Укажите Telegram-канал для проверки подписки."],
@@ -587,6 +591,15 @@ async function handleCampaignEditor(req, res, campaignId) {
   const missingField = requiredFields.find(([value]) => !String(value || "").trim());
   if (missingField) {
     return sendHtml(res, renderMessage(missingField[1], campaignId ? `/admin/campaigns/${encodeURIComponent(campaignId)}` : "/admin/campaigns/new"), 400);
+  }
+  const directMessage = nextCampaign.instagram.directMessage;
+  const lengthError = [
+    [directMessage.title, META_CARD_TITLE_MAX, "Заголовок Direct"],
+    [directMessage.text, META_CARD_TEXT_MAX, "Текст Direct"],
+    [directMessage.buttonText, META_BUTTON_TITLE_MAX, "Текст кнопки Direct"]
+  ].find(([value, limit]) => String(value || "").length > limit);
+  if (lengthError) {
+    return sendHtml(res, renderMessage(`${lengthError[2]}: максимум ${lengthError[1]} символов.`, campaignId ? `/admin/campaigns/${encodeURIComponent(campaignId)}` : "/admin/campaigns/new"), 400);
   }
   const nextCampaigns = campaigns.filter((item) => String(item._id || item.id) !== nextCampaign._id);
   nextCampaigns.push(nextCampaign);
@@ -1566,6 +1579,7 @@ function normalizeCampaignForm(form, config, index = 0) {
       publicReplyEnabled: form.publicReplyEnabled === "on",
       publicCommentReply: form.publicCommentReply,
       directMessage: {
+        title: form.directTitle,
         text: form.directText,
         buttonText: form.directButtonText
       },
@@ -1599,6 +1613,7 @@ function normalizeAdminCampaign(campaign, config, index) {
   const telegram = campaign?.telegram || {};
   const instagram = campaign?.instagram || {};
   const directMessage = instagram.directMessage || {};
+  const directMessageContent = normalizeDirectMessageFields(directMessage);
 
   return {
     _id: id,
@@ -1624,7 +1639,8 @@ function normalizeAdminCampaign(campaign, config, index) {
       publicReplyEnabled: Boolean(instagram.publicReplyEnabled),
       publicCommentReply: String(instagram.publicCommentReply || ""),
       directMessage: {
-        text: String(directMessage.text || ""),
+        title: directMessageContent.title,
+        text: directMessageContent.text,
         buttonText: String(directMessage.buttonText || "")
       },
       directMedia: {
@@ -1653,6 +1669,23 @@ function normalizeAdminCampaign(campaign, config, index) {
   };
 }
 
+function normalizeDirectMessageFields(directMessage = {}) {
+  const explicitTitle = String(directMessage.title || "").trim();
+  const text = String(directMessage.text || "").replace(/\s+/g, " ").trim();
+  if (explicitTitle) return { title: explicitTitle, text };
+  if (!text) return { title: "", text: "" };
+
+  const firstChunk = text.slice(0, META_CARD_TITLE_MAX);
+  const wordBoundary = firstChunk.lastIndexOf(" ");
+  const splitAt = text.length > META_CARD_TITLE_MAX && wordBoundary >= 48
+    ? wordBoundary
+    : Math.min(text.length, META_CARD_TITLE_MAX);
+  return {
+    title: text.slice(0, splitAt).trim(),
+    text: text.slice(splitAt).trim().slice(0, META_CARD_TEXT_MAX)
+  };
+}
+
 function defaultAdminCampaign(config) {
   const campaigns = adminCampaigns(config);
   const nextPriority = campaigns.reduce((max, campaign) => Math.max(max, Number(campaign.priority || 0)), 0) + 10;
@@ -1670,7 +1703,7 @@ function defaultAdminCampaign(config) {
       recipientDedupeEnabled: true,
       publicReplyEnabled: false,
       publicCommentReply: "",
-      directMessage: { text: "", buttonText: "" },
+      directMessage: { title: "", text: "", buttonText: "" },
       directMedia: { imageId: "" }
     },
     telegram: {
@@ -2080,8 +2113,9 @@ function renderCampaignEditor(config, campaign, existing, posts = [], mediaFiles
           <p class="step-copy">Этот ответ принадлежит только этой автоматизации и не берётся из общих настроек.</p>
           <div class="mode-details">
             <div class="row">
-              <div class="field"><label>Текст сообщения в Direct</label><textarea name="directText" required>${esc(directMessage.text || "")}</textarea></div>
-              <div class="field"><label>Текст кнопки</label><input name="directButtonText" type="text" value="${esc(directMessage.buttonText || "")}" required></div>
+              <div class="field"><label for="directTitle">Заголовок сообщения</label><input id="directTitle" name="directTitle" type="text" value="${esc(directMessage.title || "")}" maxlength="${META_CARD_TITLE_MAX}" data-character-limit required><small><span data-character-count="directTitle">${String(directMessage.title || "").length}</span> / ${META_CARD_TITLE_MAX} символов</small></div>
+              <div class="field"><label for="directText">Основной текст</label><textarea id="directText" name="directText" maxlength="${META_CARD_TEXT_MAX}" data-character-limit required>${esc(directMessage.text || "")}</textarea><small><span data-character-count="directText">${String(directMessage.text || "").length}</span> / ${META_CARD_TEXT_MAX} символов</small></div>
+              <div class="field"><label for="directButtonText">Текст кнопки</label><input id="directButtonText" name="directButtonText" type="text" value="${esc(directMessage.buttonText || "")}" maxlength="${META_BUTTON_TITLE_MAX}" data-character-limit required><small><span data-character-count="directButtonText">${String(directMessage.buttonText || "").length}</span> / ${META_BUTTON_TITLE_MAX} символов</small></div>
               <div class="field"><label>Изображение</label>${renderMediaSelect("directImageId", campaign.instagram?.directMedia?.imageId || "", mediaFiles, "Без картинки", "image/")}</div>
             </div>
             <div id="publicReplyBlock" class="status-line conditional ${triggers.comments ? "" : "is-hidden"}">
@@ -2187,7 +2221,8 @@ function renderCampaignEditor(config, campaign, existing, posts = [], mediaFiles
           if (selectedValue("postScope") === "selected" && !valuesList(mediaIdsInput.value).length) { showError("Выберите хотя бы одну публикацию или введите её ID вручную."); return false; }
           if (selectedValue("keywordScope") === "selected" && !valuesList(form.elements.keywords.value).length) { showError("Добавьте хотя бы одно ключевое слово."); form.elements.keywords.focus(); return false; }
         }
-        if (index === 2 && !form.elements.directText.value.trim()) { showError("Заполните текст сообщения в Direct."); form.elements.directText.focus(); return false; }
+        if (index === 2 && !form.elements.directTitle.value.trim()) { showError("Заполните заголовок сообщения в Direct."); form.elements.directTitle.focus(); return false; }
+        if (index === 2 && !form.elements.directText.value.trim()) { showError("Заполните основной текст сообщения в Direct."); form.elements.directText.focus(); return false; }
         if (index === 2 && !form.elements.directButtonText.value.trim()) { showError("Заполните текст кнопки в Direct."); form.elements.directButtonText.focus(); return false; }
         if (index === 3 && !form.elements.channelUsername.value.trim()) { showError("Укажите Telegram-канал для проверки подписки."); form.elements.channelUsername.focus(); return false; }
         if (index === 3 && !form.elements.tgWelcome.value.trim()) { showError("Заполните приветствие Telegram."); form.elements.tgWelcome.focus(); return false; }
@@ -2236,6 +2271,12 @@ function renderCampaignEditor(config, campaign, existing, posts = [], mediaFiles
         document.querySelector(".wizard-progress").scrollIntoView({ behavior: "smooth", block: "start" });
       }
       form.addEventListener("change", syncConditionalUi);
+      form.querySelectorAll("[data-character-limit]").forEach((field) => {
+        const counter = form.querySelector('[data-character-count="' + field.id + '"]');
+        const updateCounter = () => { if (counter) counter.textContent = String(field.value.length); };
+        field.addEventListener("input", updateCounter);
+        updateCounter();
+      });
       form.querySelectorAll("[data-media-select]").forEach((select) => {
         const preview = select.parentElement.querySelector("[data-media-preview]");
         const updateMediaPreview = () => {
@@ -2726,13 +2767,19 @@ function renderAdmin(config) {
       <h2>Instagram сообщения</h2>
       <div class="row">
         <div class="field">
-          <label>Текст Direct</label>
-          <textarea name="directText">${esc(config.instagram.directMessage.text)}</textarea>
+          <label>Заголовок Direct</label>
+          <input name="directTitle" type="text" maxlength="${META_CARD_TITLE_MAX}" value="${esc(config.instagram.directMessage.title || "")}">
+          <small>До ${META_CARD_TITLE_MAX} символов.</small>
+        </div>
+        <div class="field">
+          <label>Основной текст Direct</label>
+          <textarea name="directText" maxlength="${META_CARD_TEXT_MAX}">${esc(config.instagram.directMessage.text)}</textarea>
+          <small>До ${META_CARD_TEXT_MAX} символов.</small>
         </div>
         <div class="field">
           <label>Текст кнопки в Instagram</label>
-          <input name="directButtonText" type="text" value="${esc(config.instagram.directMessage.buttonText)}">
-          <small>Кнопка ведет в Telegram-бота.</small>
+          <input name="directButtonText" type="text" maxlength="${META_BUTTON_TITLE_MAX}" value="${esc(config.instagram.directMessage.buttonText)}">
+          <small>До ${META_BUTTON_TITLE_MAX} символов. Кнопка ведет в Telegram-бота.</small>
         </div>
         <div class="field">
           <label>Публичный ответ на комментарий</label>
