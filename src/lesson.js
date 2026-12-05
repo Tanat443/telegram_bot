@@ -8,6 +8,7 @@ export function renderLessonPage({ videoUrl = "", posterUrl = "", sent = false, 
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Халал инвестицияға 5 қадам туралы тегін сабақ.">
+  <link rel="icon" href="/favicon.ico" sizes="any">
   <title>Тегін сабақ — Халал инвестицияға 5 қадам</title>
   <style>
     :root { --ink:#222822; --muted:#4f554f; --paper:#f7eee3; --surface:#fffaf2; --green:#064638; --green-deep:#003d31; --gold:#a47b08; --gold-light:#f6d879; --lime:#dff36d; --line:rgba(6,70,56,.16); --shadow:0 25px 70px rgba(0,61,49,.18); }
@@ -104,7 +105,7 @@ function renderForm(error, values) {
     <p class="modal-intro">Халал инвестицияны үйреніп, өз инвестициялық портфеліңізді өзіңіз басқарғыңыз келе ме?</p>
     <p class="modal-intro">Онда анкетаны толтырып, өзіңіз туралы қысқаша ақпарат қалдырыңыз. Мен сізбен жеке байланысып, менторлық топтың бағдарламасы, оқу форматы және қатысу шарттары туралы толық ақпарат беремін.</p>
     ${error ? `<div class="form-error">${esc(error)}</div>` : ""}
-    <form method="post" action="/lesson/consultation">
+    <form method="post" action="/consultation">
       <div class="hp" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>
       <fieldset><label class="field-label" for="name">1. Аты-жөніңіз</label><input class="text-input" id="name" name="name" value="${esc(values.name || "")}" placeholder="Аты-жөніңізді жазыңыз" autocomplete="name" maxlength="80" required></fieldset>
       <fieldset><label class="field-label" for="contact">2. WhatsApp нөміріңіз</label><input class="text-input" id="contact" name="contact" value="${esc(values.contact || "")}" placeholder="+7 ___ ___ __ __" autocomplete="tel" inputmode="tel" maxlength="24" required></fieldset>

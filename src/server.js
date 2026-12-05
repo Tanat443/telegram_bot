@@ -1,5 +1,6 @@
 import http from "node:http";
 import crypto from "node:crypto";
+import fs from "node:fs/promises";
 import Busboy from "busboy";
 import sharp from "sharp";
 import { URL } from "node:url";
@@ -48,7 +49,22 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host}`);
 
     if (req.method === "GET" && url.pathname === "/") {
-      return sendJson(res, 200, { ok: true, service: "instagram-telegram-gate" });
+      return sendHtml(res, renderLessonPage({
+        videoUrl: getEnv("LESSON_VIDEO_URL"),
+        posterUrl: getEnv("LESSON_VIDEO_POSTER_URL"),
+        sent: url.searchParams.get("sent") === "1"
+      }));
+    }
+
+    if (req.method === "GET" && url.pathname === "/favicon.ico") {
+      const favicon = await fs.readFile(new URL("../public/favicon.ico", import.meta.url));
+      res.writeHead(200, {
+        "content-type": "image/x-icon",
+        "content-length": favicon.length,
+        "cache-control": "public, max-age=86400"
+      });
+      res.end(favicon);
+      return;
     }
 
     if (req.method === "GET" && url.pathname === "/privacy") {
@@ -60,14 +76,15 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === "GET" && url.pathname === "/lesson") {
-      return sendHtml(res, renderLessonPage({
-        videoUrl: getEnv("LESSON_VIDEO_URL"),
-        posterUrl: getEnv("LESSON_VIDEO_POSTER_URL"),
-        sent: url.searchParams.get("sent") === "1"
-      }));
+      res.writeHead(308, {
+        location: `/${url.search}`,
+        "cache-control": "public, max-age=3600"
+      });
+      res.end();
+      return;
     }
 
-    if (req.method === "POST" && url.pathname === "/lesson/consultation") {
+    if (req.method === "POST" && (url.pathname === "/consultation" || url.pathname === "/lesson/consultation")) {
       return handleLessonConsultation(req, res);
     }
 
@@ -231,7 +248,7 @@ function isTelegramWebhookPath(pathname) {
 async function handleLessonConsultation(req, res) {
   const form = await readForm(req, ["barriers"]);
   if (form.website) {
-    res.writeHead(303, { location: "/lesson?sent=1" });
+    res.writeHead(303, { location: "/?sent=1" });
     res.end();
     return;
   }
@@ -289,7 +306,7 @@ async function handleLessonConsultation(req, res) {
     });
   }
   await recordEvent("lesson_consultation_submitted", { leadId, googleSheetsStatus });
-  res.writeHead(303, { location: "/lesson?sent=1" });
+  res.writeHead(303, { location: "/?sent=1" });
   res.end();
 }
 
@@ -1647,7 +1664,7 @@ function defaultAdminCampaign(config) {
     priority: nextPriority,
     mediaIds: [],
     keywords: [],
-    landingUrl: "",
+    landingUrl: normalizeUrl(getEnv("PUBLIC_BASE_URL")),
     instagram: {
       enabledTriggers: { comments: true, directMessages: false, shares: false },
       recipientDedupeEnabled: true,
@@ -2016,7 +2033,7 @@ function renderCampaignEditor(config, campaign, existing, posts = [], mediaFiles
           <div style="margin-top:22px">
             <div class="mode-details">
               <label for="landingUrl">Ссылка на лендинг</label>
-              <input id="landingUrl" name="landingUrl" type="text" value="${esc(campaign.landingUrl || "")}" placeholder="https://example.com/lesson" required>
+              <input id="landingUrl" name="landingUrl" type="text" value="${esc(campaign.landingUrl || "")}" placeholder="${esc(normalizeUrl(getEnv("PUBLIC_BASE_URL")) || "https://example.com/")}" required>
               <small>Кнопка после проверки подписки откроет именно эту страницу.</small>
             </div>
           </div>
