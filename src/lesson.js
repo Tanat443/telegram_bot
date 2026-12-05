@@ -10,31 +10,34 @@ export function renderLessonPage({ videoUrl = "", posterUrl = "", sent = false, 
   <meta name="description" content="Халал инвестицияға 5 қадам туралы тегін сабақ.">
   <title>Тегін сабақ — Халал инвестицияға 5 қадам</title>
   <style>
-    :root { --ink:#11231c; --muted:#66716c; --paper:#f2efe6; --surface:#fffdf7; --green:#163f31; --lime:#dff36d; --orange:#ef865d; --line:rgba(17,35,28,.14); --shadow:0 30px 90px rgba(18,52,40,.16); }
+    :root { --ink:#222822; --muted:#4f554f; --paper:#f7eee3; --surface:#fffaf2; --green:#064638; --green-deep:#003d31; --gold:#a47b08; --gold-light:#f6d879; --lime:#dff36d; --line:rgba(6,70,56,.16); --shadow:0 25px 70px rgba(0,61,49,.18); }
     * { box-sizing:border-box; }
     html, body { margin:0; min-height:100%; }
-    body { color:var(--ink); background:radial-gradient(circle at 85% 5%,rgba(223,243,109,.45),transparent 31rem),radial-gradient(circle at 0 100%,rgba(239,134,93,.16),transparent 28rem),var(--paper); font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
-    body::before { content:""; position:fixed; inset:0; pointer-events:none; opacity:.18; background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.12'/%3E%3C/svg%3E"); z-index:20; }
+    body { color:var(--ink); background:radial-gradient(100% 72% at 8% 8%,rgba(255,255,255,.62),transparent 48%),radial-gradient(90% 70% at 100% 46%,rgba(255,255,255,.44),transparent 48%),var(--paper); font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+    body::before { content:""; position:fixed; inset:0; pointer-events:none; opacity:.32; background:radial-gradient(75% 60% at -8% 20%,transparent 62%,rgba(180,146,98,.12) 62.3%,transparent 62.8%),radial-gradient(76% 62% at 108% 78%,transparent 62%,rgba(180,146,98,.1) 62.3%,transparent 62.8%); z-index:0; }
     button, input { font:inherit; }
-    .lesson { width:min(1180px,100%); min-height:100svh; margin:0 auto; padding:clamp(18px,2.3vw,34px) clamp(16px,3vw,36px) 18px; display:flex; flex-direction:column; align-items:center; gap:clamp(14px,2vh,22px); position:relative; }
+    .lesson { width:min(1180px,100%); height:100svh; min-height:620px; margin:0 auto; padding:10px clamp(16px,3vw,36px) 6px; display:flex; flex-direction:column; align-items:center; justify-content:space-between; gap:7px; position:relative; z-index:1; overflow:hidden; }
     .copy { width:100%; text-align:center; position:relative; z-index:1; }
-    .eyebrow { display:inline-flex; align-items:center; justify-content:center; min-height:42px; padding:9px 24px; border:1px solid rgba(22,63,49,.36); border-radius:999px; color:var(--green); background:rgba(255,253,247,.52); font-size:clamp(13px,1.1vw,16px); font-weight:900; letter-spacing:.14em; text-transform:uppercase; }
-    h1 { max-width:1050px; margin:clamp(13px,1.7vh,22px) auto 10px; font-size:clamp(42px,4.8vw,70px); line-height:.94; letter-spacing:-.06em; font-weight:880; }
-    h1 span { color:var(--green); }
-    .lead { max-width:900px; margin:0 auto; color:var(--muted); font-size:clamp(16px,1.45vw,22px); line-height:1.35; font-weight:650; }
-    .button { border:0; border-radius:999px; min-height:58px; padding:16px 24px; color:#fff; background:var(--green); box-shadow:0 17px 42px rgba(22,63,49,.24); font-weight:850; cursor:pointer; transition:transform .2s ease,box-shadow .2s ease; }
+    .author { display:flex; align-items:center; justify-content:center; gap:20px; min-height:28px; color:var(--green); font-size:clamp(16px,1.7vw,20px); font-weight:700; letter-spacing:-.03em; }
+    .author::before,.author::after { content:""; width:48px; height:2px; border-radius:99px; background:var(--gold); }
+    .eyebrow { display:inline-flex; align-items:center; justify-content:center; min-height:34px; margin-top:5px; padding:5px 28px; border:1.5px solid var(--gold); border-radius:999px; color:var(--green); background:linear-gradient(135deg,#ffeda9,var(--gold-light)); font-size:clamp(13px,1.05vw,15px); font-weight:900; letter-spacing:.09em; text-transform:uppercase; }
+    h1 { max-width:1050px; margin:5px auto 4px; font-size:clamp(38px,calc(6.6vh - 2px),62px); line-height:.84; letter-spacing:-.06em; font-weight:900; font-style:italic; }
+    h1 .title-green { display:block; color:var(--green); }
+    h1 .title-gold { display:block; color:var(--gold); }
+    .lead { max-width:900px; margin:10px auto 5px; color:#777b77; font-size:14px; line-height:1.3; font-weight:500; }
+    .button { display:inline-flex; align-items:center; justify-content:center; border:0; border-radius:999px; min-height:58px; padding:16px 24px; color:#fff; background:var(--green); box-shadow:0 17px 42px rgba(22,63,49,.24); font-weight:850; line-height:1.15; text-align:center; cursor:pointer; transition:transform .2s ease,box-shadow .2s ease; }
     .button:hover { transform:translateY(-2px); box-shadow:0 21px 48px rgba(22,63,49,.3); }
-    .video-column { width:min(920px,calc(177.7svh - 613px),100%); min-width:0; display:flex; align-items:center; justify-content:center; }
-    .video-shell { width:100%; padding:12px; border-radius:34px; background:#081712; box-shadow:var(--shadow); position:relative; overflow:hidden; }
+    .video-column { width:min(780px,clamp(520px,calc(177.7svh - 660px),780px),100%); min-width:0; margin-bottom:5px; display:flex; align-items:center; justify-content:center; }
+    .video-shell { width:100%; padding:8px; border-radius:24px; background:#08281f; box-shadow:var(--shadow); position:relative; overflow:hidden; }
     .video-label { position:absolute; left:30px; top:30px; z-index:2; padding:9px 13px; border-radius:999px; color:#fff; background:rgba(8,23,18,.74); backdrop-filter:blur(12px); font-size:12px; font-weight:900; letter-spacing:.1em; }
-    .video-shell video, .video-shell iframe { width:100%; aspect-ratio:16/9; display:block; border:0; border-radius:24px; background:#06100c; }
-    .video-empty { width:100%; aspect-ratio:16/9; border-radius:24px; display:grid; place-items:center; color:#fff; background:radial-gradient(circle at center,#265241,#06100c 70%); }
+    .video-shell video, .video-shell iframe { width:100%; aspect-ratio:16/9; display:block; border:0; border-radius:17px; background:#06100c; }
+    .video-empty { width:100%; aspect-ratio:16/9; border-radius:17px; display:grid; place-items:center; color:#fff; background:radial-gradient(circle at center,#265241,#06100c 70%); }
     .video-empty span { width:96px; height:96px; border-radius:50%; display:grid; place-items:center; background:var(--lime); color:var(--green); font-size:35px; padding-left:6px; }
-    .cta-panel { width:100%; min-height:112px; padding:20px clamp(22px,4vw,52px); border-radius:28px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; color:#fff; background:linear-gradient(135deg,#123f30,#075943); box-shadow:0 24px 60px rgba(18,63,48,.2); }
-    .cta-panel .button { min-width:min(460px,100%); color:var(--green); background:linear-gradient(135deg,#effc9d,var(--lime)); box-shadow:0 16px 38px rgba(223,243,109,.18); font-size:clamp(16px,1.4vw,20px); }
-    .cta-panel .button:hover { box-shadow:0 20px 45px rgba(223,243,109,.26); }
-    .duration { margin:0; color:rgba(255,255,255,.82); font-size:clamp(14px,1.15vw,17px); font-weight:750; }
-    .risk { width:100%; display:flex; justify-content:center; gap:7px; color:var(--muted); font-size:12px; text-align:center; }
+    .cta-panel { width:100%; min-height:82px; padding:10px clamp(22px,4vw,52px); border-radius:22px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; color:#fff; background:linear-gradient(135deg,var(--green-deep),#00624d); box-shadow:0 18px 48px rgba(0,61,49,.2); }
+    .cta-panel .button { min-width:min(420px,100%); min-height:44px; padding:9px 22px; color:#10261f; background:linear-gradient(135deg,#ffeda9,var(--gold-light)); box-shadow:0 12px 32px rgba(246,216,121,.28); font-size:clamp(15px,1.3vw,19px); }
+    .cta-panel .button:hover { box-shadow:0 17px 40px rgba(246,216,121,.38); }
+    .duration { margin:0; color:rgba(255,255,255,.82); font-size:clamp(14px,1.15vw,17px); font-weight:400; }
+    .risk { width:100%; display:flex; justify-content:center; gap:7px; color:var(--muted); font-size:12px; line-height:1.15; text-align:center; }
     .risk strong { color:var(--ink); }
     dialog { width:min(760px,calc(100% - 28px)); max-height:min(880px,calc(100svh - 28px)); padding:0; border:0; border-radius:28px; color:var(--ink); background:var(--surface); box-shadow:0 36px 110px rgba(5,27,19,.34); overflow:hidden; }
     dialog::backdrop { background:rgba(7,24,18,.64); backdrop-filter:blur(10px); }
@@ -57,35 +60,25 @@ export function renderLessonPage({ videoUrl = "", posterUrl = "", sent = false, 
     .success { text-align:center; padding:64px 20px; }
     .success-mark { width:78px; height:78px; margin:0 auto 22px; border-radius:50%; display:grid; place-items:center; color:var(--green); background:var(--lime); font-size:36px; font-weight:900; }
     .success h2 { margin:0; font-size:34px; letter-spacing:-.04em; }
-    @media (min-width:781px) and (max-height:820px) {
-      html, body { overflow:hidden; }
-      .lesson { height:100svh; min-height:0; padding:14px 28px 10px; gap:10px; }
-      .eyebrow { min-height:36px; padding:6px 20px; }
-      h1 { margin:8px auto 6px; font-size:clamp(36px,4vw,54px); }
-      .lead { font-size:clamp(14px,1.1vw,17px); }
-      .video-column { width:min(760px,calc(177.7svh - 506px),100%); }
-      .video-shell { padding:8px; border-radius:26px; }
-      .video-shell video,.video-shell iframe,.video-empty { border-radius:19px; }
-      .cta-panel { min-height:88px; padding:12px 24px; gap:5px; }
-      .cta-panel .button { min-height:46px; padding:10px 20px; }
-    }
-    @media (max-width:780px) { .lesson { min-height:100svh; height:auto; overflow:visible; padding:20px 14px 14px; gap:16px; } h1 { max-width:680px; font-size:clamp(38px,11vw,58px); } .lead { max-width:620px; font-size:16px; } .lead br { display:none; } .video-column { width:100%; } .cta-panel { border-radius:22px; } }
-    @media (max-width:520px) { .eyebrow { min-height:38px; padding:7px 18px; } h1 { font-size:38px; } .button { width:100%; } .video-shell { padding:7px; border-radius:22px; } .video-shell video,.video-shell iframe,.video-empty { border-radius:16px; } .video-label { left:18px; top:18px; } .cta-panel { min-height:104px; padding:16px; } .risk { display:grid; gap:2px; } .modal-scroll { padding:28px 20px; } }
+    @media (min-width:781px) and (max-height:700px) { .lesson { min-height:560px; padding-top:5px; gap:4px; } .author { min-height:23px; font-size:19px; } .eyebrow { min-height:29px; margin-top:2px; padding:3px 20px; } h1 { margin:3px auto; font-size:clamp(34px,calc(6.2vh - 2px),43px); } .lead { font-size:11px; } .video-column { width:min(620px,clamp(480px,calc(177.7svh - 620px),620px),100%); } .cta-panel { min-height:70px; padding:6px 20px; } .cta-panel .button { min-height:40px; padding:7px 18px; } }
+    @media (max-width:780px) { html,body { overflow:auto; } .lesson { min-height:100svh; height:auto; overflow:visible; padding:18px 14px 14px; gap:15px; } .author { font-size:22px; } .author::before,.author::after { width:30px; } h1 { max-width:680px; margin-top:2px; font-size:clamp(36px,11vw,56px); } .lead { max-width:620px; font-size:11px; } .lead br { display:none; } .video-column { width:100%; } .cta-panel { border-radius:22px; } }
+    @media (max-width:520px) { .eyebrow { min-height:38px; padding:7px 18px; } h1 { font-size:36px; } .button { width:100%; } .video-shell { padding:7px; border-radius:22px; } .video-shell video,.video-shell iframe,.video-empty { border-radius:16px; } .video-label { left:18px; top:18px; } .cta-panel { min-height:104px; padding:16px; } .risk { display:grid; gap:2px; } .modal-scroll { padding:28px 20px; } }
     @media (prefers-reduced-motion:reduce) { * { transition:none!important; } }
   </style>
 </head>
 <body>
   <main class="lesson">
     <section class="copy">
-      <div class="eyebrow">Тегін сабақ</div>
-      <h1>Алғашқы акцияңды алмас бұрын: <span>халал инвестицияға 5 қадам</span></h1>
-      <p class="lead">Қалай 500 000 теңгемен бастап, халал акциялар арқылы ұзақ<br>мерзімде пассивті табысқа шуғуға болады?</p>
+      <div class="author">Асқат Құрал</div>
+      <div class="eyebrow">Тегін сабақ · 30 минут</div>
+      <h1><span class="title-green">Халал инвестицияның</span><span class="title-gold">5 қадамы</span></h1>
+      <p class="lead">Қалай 500 000 теңгемен бастап, халал акциялар арқылы ұзақ<br>мерзімде пассивті табысқа шығуға болады?</p>
     </section>
     <section class="video-column" aria-label="Сабақ видеосы">
       <div class="video-shell"><div class="video-label">Сабақ видеосы</div>${renderVideo(lessonVideoUrl, posterUrl)}</div>
     </section>
-    <section class="cta-panel" aria-label="Тегін консультацияға жазылу">
-      <button class="button" type="button" data-open-consultation>Тегін консультацияға жазылу</button>
+    <section class="cta-panel" aria-label="Тегін талдауға жазылу">
+      <button class="button" type="button" data-open-consultation>Тегін талдауға жазылу</button>
       <p class="duration">30–40 минут · Онлайн</p>
     </section>
     <footer class="risk"><strong>Инвестицияда шығын тәуекелі бар.</strong><span>Табысқа кепілдік берілмейді.</span></footer>
