@@ -2135,6 +2135,7 @@ function renderCampaignEditor(config, campaign, existing, posts = [], mediaFiles
               <div class="field"><label>Приветствие</label><textarea name="tgWelcome" required>${esc(campaign.telegramTexts?.welcome || "")}</textarea></div>
               <div class="field"><label>Если не подписан</label><textarea name="tgNotSubscribed" required>${esc(campaign.telegramTexts?.notSubscribed || "")}</textarea></div>
               <div class="field"><label>Если подписан</label><textarea name="tgSubscribed" required>${esc(campaign.telegramTexts?.subscribed || "")}</textarea></div>
+              <small>Форматирование: &lt;b&gt;жирный&lt;/b&gt;, &lt;u&gt;подчёркнутый&lt;/u&gt;, &lt;i&gt;курсив&lt;/i&gt;. Всегда закрывайте теги.</small>
             </div>
             <div class="row" style="margin-top:14px">
               <div class="field"><label>Первое фото</label>${renderMediaSelect("welcomePhoto1Id", campaign.telegramMedia?.welcomePhoto1Id || "", mediaFiles, "Без фото", "image/")}</div>

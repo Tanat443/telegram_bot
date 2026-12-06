@@ -135,7 +135,8 @@ export class TelegramBot {
     if (!sentAnyMedia) {
       await this.api("sendMessage", {
         chat_id: chatId,
-        text: config.telegramTexts.welcome
+        text: config.telegramTexts.welcome,
+        parse_mode: "HTML"
       });
     }
 
@@ -164,6 +165,7 @@ export class TelegramBot {
     await this.api("sendMessage", {
       chat_id: chatId,
       text: config.telegramTexts.notSubscribed,
+      parse_mode: "HTML",
       reply_markup: this.subscriptionKeyboard(config)
     });
   }
@@ -176,6 +178,7 @@ export class TelegramBot {
         chat_id: chatId,
         photo: photoUrl,
         caption: truncateCaption(caption),
+        parse_mode: "HTML",
         ...(replyMarkup ? { reply_markup: replyMarkup } : {})
       });
       console.log(`Telegram photo sent: imageId=${imageId}`);
@@ -301,6 +304,7 @@ export class TelegramBot {
     await this.api("sendMessage", {
       chat_id: chatId,
       text,
+      parse_mode: "HTML",
       link_preview_options: { is_disabled: true },
       reply_markup: replyMarkup
     });
