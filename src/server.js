@@ -56,6 +56,7 @@ const server = http.createServer(async (req, res) => {
         videoUrl: getEnv("LESSON_VIDEO_URL"),
         posterUrl: getEnv("LESSON_VIDEO_POSTER_URL"),
         sent: url.searchParams.get("sent") === "1",
+        openConsultation: url.searchParams.get("consultation") === "1",
         values: {
           telegramId: cleanTelegramId(url.searchParams.get("tg")),
           campaignId: cleanCampaignId(url.searchParams.get("campaign"))
@@ -1183,6 +1184,7 @@ async function handleLandingRedirect(req, res, url) {
   const destination = new URL(landingUrl);
   if (telegramId) destination.searchParams.set("tg", telegramId);
   destination.searchParams.set("campaign", config.campaign?.id || campaignId);
+  if (url.searchParams.get("consultation") === "1") destination.searchParams.set("consultation", "1");
   res.writeHead(302, { location: destination.toString(), "cache-control": "no-store" });
   res.end();
 }
@@ -2175,8 +2177,8 @@ function renderTelegramBroadcasts(config, options = {}) {
   ].join("");
   const publicBaseUrl = normalizeUrl(getEnv("PUBLIC_BASE_URL")).replace(/\/$/, "");
   const defaultButtonUrl = options.campaignId && publicBaseUrl
-    ? `${publicBaseUrl}/r/${encodeURIComponent(options.campaignId)}?tg={telegramId}`
-    : publicBaseUrl;
+    ? `${publicBaseUrl}/r/${encodeURIComponent(options.campaignId)}?tg={telegramId}&consultation=1`
+    : (publicBaseUrl ? `${publicBaseUrl}/?consultation=1` : "");
   const history = broadcasts.length
     ? broadcasts.map((broadcast) => `
       <article class="card">

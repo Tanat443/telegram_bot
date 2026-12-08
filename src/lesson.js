@@ -1,6 +1,6 @@
 const DEFAULT_LESSON_VIDEO_URL = "https://player.vimeo.com/video/1252811020?h=1489c9402e&autopause=0&player_id=0&app_id=58479&autoplay=1&muted=1";
 
-export function renderLessonPage({ videoUrl = "", posterUrl = "", sent = false, error = "", values = {} } = {}) {
+export function renderLessonPage({ videoUrl = "", posterUrl = "", sent = false, error = "", openConsultation = false, values = {} } = {}) {
   const lessonVideoUrl = safeMediaUrl(videoUrl) || DEFAULT_LESSON_VIDEO_URL;
   return `<!doctype html>
 <html lang="kk">
@@ -85,15 +85,24 @@ export function renderLessonPage({ videoUrl = "", posterUrl = "", sent = false, 
     </section>
     <footer class="risk"><strong>Инвестицияда шығын тәуекелі бар.</strong><span>Табысқа кепілдік берілмейді.</span></footer>
   </main>
-  <dialog id="consultationDialog"${error || sent ? " data-auto-open" : ""}>
+  <dialog id="consultationDialog"${error || sent || openConsultation ? " data-auto-open" : ""}>
     <button class="close" type="button" data-close-consultation aria-label="Жабу">×</button>
     <div class="modal-scroll">${sent ? renderSuccess() : renderForm(error, values)}</div>
   </dialog>
   <script>
     const dialog = document.getElementById('consultationDialog');
-    document.querySelectorAll('[data-open-consultation]').forEach((button) => button.addEventListener('click', () => dialog.showModal()));
-    document.querySelectorAll('[data-close-consultation]').forEach((button) => button.addEventListener('click', () => dialog.close()));
-    dialog.addEventListener('click', (event) => { if (event.target === dialog) dialog.close(); });
+    const setConsultationUrl = (open) => {
+      const url = new URL(window.location.href);
+      if (open) url.searchParams.set('consultation', '1');
+      else url.searchParams.delete('consultation');
+      history.replaceState({}, '', url.pathname + url.search + url.hash);
+    };
+    const openDialog = () => { dialog.showModal(); setConsultationUrl(true); };
+    const closeDialog = () => { dialog.close(); setConsultationUrl(false); };
+    document.querySelectorAll('[data-open-consultation]').forEach((button) => button.addEventListener('click', openDialog));
+    document.querySelectorAll('[data-close-consultation]').forEach((button) => button.addEventListener('click', closeDialog));
+    dialog.addEventListener('click', (event) => { if (event.target === dialog) closeDialog(); });
+    dialog.addEventListener('cancel', (event) => { event.preventDefault(); closeDialog(); });
     if (dialog.hasAttribute('data-auto-open')) dialog.showModal();
   </script>
 </body>
