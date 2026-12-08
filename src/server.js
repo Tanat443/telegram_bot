@@ -5,7 +5,7 @@ import Busboy from "busboy";
 import sharp from "sharp";
 import { URL } from "node:url";
 import { getEnv, loadDotEnv, normalizeUrl, readCampaigns, readConfig, readConfigForCampaignId, writeConfig } from "./config.js";
-import { clearInstagramRecipients, clearStats, getMediaFile, getStats, hasMongo, listInstagramMedia, listInstagramRecipients, listMediaFiles, recordEvent, saveConsultationLead, saveMediaFile, upsertInstagramMedia } from "./db.js";
+import { claimTelegramBroadcastRecipients, clearInstagramRecipients, clearStats, completeTelegramBroadcastIfDone, createTelegramBroadcast, finishTelegramBroadcastRecipient, getMediaFile, getStats, getTelegramBroadcast, hasMongo, listInstagramMedia, listInstagramRecipients, listMediaFiles, listTelegramAudience, listTelegramBroadcasts, recordEvent, saveConsultationLead, saveMediaFile, upsertInstagramMedia } from "./db.js";
 import { renderLessonPage } from "./lesson.js";
 import { MetaClient } from "./meta.js";
 import { TelegramBot } from "./telegram.js";
@@ -55,7 +55,11 @@ const server = http.createServer(async (req, res) => {
       return sendHtml(res, renderLessonPage({
         videoUrl: getEnv("LESSON_VIDEO_URL"),
         posterUrl: getEnv("LESSON_VIDEO_POSTER_URL"),
-        sent: url.searchParams.get("sent") === "1"
+        sent: url.searchParams.get("sent") === "1",
+        values: {
+          telegramId: cleanTelegramId(url.searchParams.get("tg")),
+          campaignId: cleanCampaignId(url.searchParams.get("campaign"))
+        }
       }));
     }
 
@@ -156,6 +160,19 @@ const server = http.createServer(async (req, res) => {
 
     if (url.pathname === "/admin/media") {
       return handleAdminMedia(req, res);
+    }
+
+    if (url.pathname === "/admin/broadcasts") {
+      return handleTelegramBroadcasts(req, res, url);
+    }
+
+    if (url.pathname === "/admin/broadcasts/test") {
+      return handleTelegramBroadcastTest(req, res);
+    }
+
+    if (url.pathname.startsWith("/admin/broadcasts/") && url.pathname.endsWith("/send-batch")) {
+      const broadcastId = url.pathname.slice("/admin/broadcasts/".length, -"/send-batch".length);
+      return handleTelegramBroadcastBatch(req, res, decodeURIComponent(broadcastId));
     }
 
     if (req.method === "GET" && url.pathname === "/admin/media-debug") {
@@ -265,7 +282,9 @@ async function handleLessonConsultation(req, res) {
     experience: String(form.experience || "").trim().slice(0, 40),
     barriers: Array.isArray(form.barriers) ? form.barriers.map((value) => String(value).trim().slice(0, 60)) : [],
     barrierOther: String(form.barrierOther || "").trim().slice(0, 240),
-    city: String(form.city || "").trim().slice(0, 80)
+    city: String(form.city || "").trim().slice(0, 80),
+    telegramId: cleanTelegramId(form.telegramId),
+    campaignId: cleanCampaignId(form.campaignId)
   };
   const allowedRanges = new Set(["under_500k", "500k_1m", "1m_2m", "over_2m"]);
   const allowedExperience = new Set(["none", "under_6m", "over_6m"]);
@@ -308,7 +327,12 @@ async function handleLessonConsultation(req, res) {
       error: String(sheetError.message || sheetError).slice(0, 1000)
     });
   }
-  await recordEvent("lesson_consultation_submitted", { leadId, googleSheetsStatus });
+  await recordEvent("lesson_consultation_submitted", {
+    leadId,
+    googleSheetsStatus,
+    telegramId: values.telegramId,
+    campaignId: values.campaignId
+  });
   res.writeHead(303, { location: "/?sent=1" });
   res.end();
 }
@@ -355,7 +379,9 @@ async function sendConsultationLeadToGoogleSheets(values, leadId) {
       barriers: values.barriers.map((value) => barrierLabels[value] || value),
       barrierCodes: values.barriers,
       barrierOther: values.barrierOther,
-      city: values.city
+      city: values.city,
+      telegramId: values.telegramId,
+      campaignId: values.campaignId
     }),
     signal: AbortSignal.timeout(10_000)
   });
@@ -541,6 +567,166 @@ async function handleAdmin(req, res) {
   }
 
   return sendJson(res, 405, { error: "Method not allowed" });
+}
+
+async function handleTelegramBroadcasts(req, res, url) {
+  if (!requireAdmin(req, res, "/admin/broadcasts")) return;
+  if (req.method === "GET") {
+    const config = await readConfig();
+    const campaigns = adminCampaigns(config).filter((campaign) => campaign.status !== "paused");
+    const campaignId = cleanCampaignId(url.searchParams.get("campaign"));
+    const segment = cleanBroadcastSegment(url.searchParams.get("segment"));
+    const [audience, broadcasts, mediaFiles] = hasMongo()
+      ? await Promise.all([
+          listTelegramAudience({ campaignId, segment }),
+          listTelegramBroadcasts(20),
+          listMediaFiles(80)
+        ])
+      : [[], [], []];
+    return sendHtml(res, renderTelegramBroadcasts(config, {
+      campaigns,
+      campaignId,
+      segment,
+      audienceCount: audience.length,
+      broadcasts,
+      mediaFiles
+    }));
+  }
+
+  if (req.method !== "POST") return sendJson(res, 405, { error: "Method not allowed" });
+  if (!hasMongo()) return sendJson(res, 503, { error: "MONGODB_URI не настроен" });
+  const form = await readForm(req);
+  if (form.confirmSend !== "on") return sendJson(res, 400, { error: "Подтвердите отправку рассылки." });
+
+  const config = await readConfig();
+  const campaigns = adminCampaigns(config);
+  const campaignId = cleanCampaignId(form.campaignId);
+  const campaign = campaignId ? campaigns.find((item) => String(item._id || item.id) === campaignId) : null;
+  if (campaignId && !campaign) return sendJson(res, 400, { error: "Автоматизация не найдена." });
+  const message = normalizeBroadcastMessage(form);
+  const error = validateBroadcastMessage(message);
+  if (error) return sendJson(res, 400, { error });
+
+  const segment = cleanBroadcastSegment(form.segment);
+  const recipients = await listTelegramAudience({ campaignId, segment });
+  if (!recipients.length) return sendJson(res, 400, { error: "В выбранной аудитории нет получателей." });
+  const broadcastId = await createTelegramBroadcast({
+    campaignId,
+    campaignName: campaign?.name || "Все автоматизации",
+    segment,
+    ...message,
+    recipients
+  });
+  await recordEvent("telegram_broadcast_started", {
+    broadcastId,
+    campaignId,
+    campaignName: campaign?.name || "Все автоматизации",
+    segment,
+    recipients: recipients.length
+  });
+  return sendJson(res, 200, { ok: true, broadcastId, total: recipients.length });
+}
+
+async function handleTelegramBroadcastTest(req, res) {
+  if (!requireAdmin(req, res, "/admin/broadcasts")) return;
+  if (req.method !== "POST") return sendJson(res, 405, { error: "Method not allowed" });
+  const form = await readForm(req);
+  const chatId = cleanTelegramId(form.testChatId);
+  if (!chatId) return sendJson(res, 400, { error: "Укажите Telegram chat ID для теста." });
+  const message = normalizeBroadcastMessage(form);
+  const error = validateBroadcastMessage(message);
+  if (error) return sendJson(res, 400, { error });
+  try {
+    await telegram.sendBroadcast(chatId, message);
+    return sendJson(res, 200, { ok: true });
+  } catch (sendError) {
+    return sendJson(res, 400, { error: sendError.message });
+  }
+}
+
+async function handleTelegramBroadcastBatch(req, res, broadcastId) {
+  if (!requireAdmin(req, res, "/admin/broadcasts")) return;
+  if (req.method !== "POST") return sendJson(res, 405, { error: "Method not allowed" });
+  const broadcast = await getTelegramBroadcast(broadcastId);
+  if (!broadcast) return sendJson(res, 404, { error: "Рассылка не найдена." });
+  if (broadcast.status === "completed") return sendJson(res, 200, { ok: true, done: true, broadcast: publicBroadcast(broadcast) });
+
+  const recipients = await claimTelegramBroadcastRecipients(broadcastId, 10);
+  await Promise.all(recipients.map(async (recipient) => {
+    try {
+      await telegram.sendBroadcast(recipient.chatId, {
+        ...broadcast,
+        buttonUrl: personalizeBroadcastUrl(broadcast.buttonUrl, recipient.telegramId, broadcast.campaignId)
+      });
+      await finishTelegramBroadcastRecipient(broadcastId, recipient._id, "sent");
+      await recordEvent("telegram_broadcast_sent", {
+        broadcastId,
+        telegramId: recipient.telegramId,
+        campaignId: broadcast.campaignId,
+        campaignName: broadcast.campaignName
+      });
+    } catch (error) {
+      const description = String(error.telegramDescription || error.message || "");
+      const blocked = Number(error.telegramErrorCode || error.statusCode) === 403
+        || /blocked|deactivated|chat not found|forbidden/i.test(description);
+      await finishTelegramBroadcastRecipient(broadcastId, recipient._id, blocked ? "blocked" : "failed", description);
+      await recordEvent("telegram_broadcast_failed", {
+        broadcastId,
+        telegramId: recipient.telegramId,
+        campaignId: broadcast.campaignId,
+        campaignName: broadcast.campaignName,
+        blocked,
+        error: description.slice(0, 1000)
+      });
+    }
+  }));
+  const updated = await completeTelegramBroadcastIfDone(broadcastId);
+  return sendJson(res, 200, {
+    ok: true,
+    done: updated?.status === "completed",
+    broadcast: publicBroadcast(updated || broadcast)
+  });
+}
+
+function normalizeBroadcastMessage(form = {}) {
+  return {
+    text: String(form.text || "").trim(),
+    buttonText: String(form.buttonText || "").trim().slice(0, 64),
+    buttonUrl: String(form.buttonUrl || "").trim(),
+    imageId: String(form.imageId || "").trim()
+  };
+}
+
+function validateBroadcastMessage(message) {
+  if (!message.text) return "Введите текст сообщения.";
+  const maxLength = message.imageId ? 1024 : 4096;
+  if (message.text.length > maxLength) return `Текст слишком длинный. Максимум ${maxLength} символов.`;
+  if (Boolean(message.buttonText) !== Boolean(message.buttonUrl)) return "Для кнопки заполните и текст, и ссылку.";
+  if (message.buttonUrl && !/^https?:\/\//i.test(message.buttonUrl)) return "Ссылка кнопки должна начинаться с https://";
+  return "";
+}
+
+function personalizeBroadcastUrl(value, telegramId, campaignId) {
+  return String(value || "")
+    .replaceAll("{telegramId}", encodeURIComponent(String(telegramId || "")))
+    .replaceAll("{campaignId}", encodeURIComponent(String(campaignId || "")));
+}
+
+function cleanBroadcastSegment(value) {
+  const segment = String(value || "started");
+  return ["started", "clicked", "not_clicked", "clicked_not_submitted"].includes(segment) ? segment : "started";
+}
+
+function publicBroadcast(broadcast = {}) {
+  return {
+    id: String(broadcast._id || ""),
+    status: broadcast.status || "",
+    total: Number(broadcast.total || 0),
+    processed: Number(broadcast.processed || 0),
+    sent: Number(broadcast.sent || 0),
+    blocked: Number(broadcast.blocked || 0),
+    failed: Number(broadcast.failed || 0)
+  };
 }
 
 async function handleCampaignList(req, res) {
@@ -994,7 +1180,10 @@ async function handleLandingRedirect(req, res, url) {
     referer: String(req.headers.referer || "").slice(0, 1000)
   });
 
-  res.writeHead(302, { location: landingUrl, "cache-control": "no-store" });
+  const destination = new URL(landingUrl);
+  if (telegramId) destination.searchParams.set("tg", telegramId);
+  destination.searchParams.set("campaign", config.campaign?.id || campaignId);
+  res.writeHead(302, { location: destination.toString(), "cache-control": "no-store" });
   res.end();
 }
 
@@ -1014,6 +1203,15 @@ function statsFilters(searchParams) {
 
 function cleanFilter(value) {
   return String(value || "").trim().slice(0, 200);
+}
+
+function cleanTelegramId(value) {
+  const id = String(value || "").trim();
+  return /^-?\d{1,20}$/.test(id) ? id : "";
+}
+
+function cleanCampaignId(value) {
+  return String(value || "").trim().replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 72);
 }
 
 function csvCell(value) {
@@ -1491,7 +1689,10 @@ function eventTitle(type) {
     telegram_photo_failed: "Фото Telegram не отправилось",
     telegram_photo_sent: "Фото Telegram отправлено",
     telegram_subscribed_response_started: "Ответ после подписки начат",
-    landing_clicked: "Переход на landing"
+    landing_clicked: "Переход на landing",
+    telegram_broadcast_started: "Рассылка Telegram запущена",
+    telegram_broadcast_sent: "Сообщение рассылки отправлено",
+    telegram_broadcast_failed: "Ошибка сообщения рассылки"
   };
   return titles[type] || type;
 }
@@ -1914,6 +2115,123 @@ function renderCampaignList(config) {
       ${campaigns.length ? campaigns.map(renderCampaignCard).join("") : renderEmptyCampaignCard()}
     </section>`;
   return renderAdminShell("Автоматизации", config, content);
+}
+
+function renderTelegramBroadcasts(config, options = {}) {
+  const campaigns = Array.isArray(options.campaigns) ? options.campaigns : [];
+  const broadcasts = Array.isArray(options.broadcasts) ? options.broadcasts : [];
+  const imageFiles = (Array.isArray(options.mediaFiles) ? options.mediaFiles : [])
+    .filter((file) => String(file.contentType || "").startsWith("image/"));
+  const campaignOptions = [
+    `<option value="">Все автоматизации</option>`,
+    ...campaigns.map((campaign) => `<option value="${esc(campaign._id || campaign.id)}" ${String(campaign._id || campaign.id) === options.campaignId ? "selected" : ""}>${esc(campaign.name || campaign._id || campaign.id)}</option>`)
+  ].join("");
+  const segmentOptions = [
+    ["started", "Все, кто нажал /start"],
+    ["clicked", "Перешли на лендинг"],
+    ["not_clicked", "Не переходили на лендинг"],
+    ["clicked_not_submitted", "Перешли, но не отправили анкету"]
+  ].map(([value, label]) => `<option value="${value}" ${options.segment === value ? "selected" : ""}>${label}</option>`).join("");
+  const mediaOptions = [
+    `<option value="">Без изображения</option>`,
+    ...imageFiles.map((file) => `<option value="${esc(file.id)}">${esc(mediaOptionLabel(file))}</option>`)
+  ].join("");
+  const publicBaseUrl = normalizeUrl(getEnv("PUBLIC_BASE_URL")).replace(/\/$/, "");
+  const defaultButtonUrl = options.campaignId && publicBaseUrl
+    ? `${publicBaseUrl}/r/${encodeURIComponent(options.campaignId)}?tg={telegramId}`
+    : publicBaseUrl;
+  const history = broadcasts.length
+    ? broadcasts.map((broadcast) => `
+      <article class="card">
+        <div class="card-head"><div><strong>${esc(broadcast.campaignName || "Все автоматизации")}</strong><div class="muted">${esc(formatDate(broadcast.createdAt))}</div></div><span class="pill ${broadcast.status === "completed" ? "active" : "paused"}">${esc(broadcast.status || "")}</span></div>
+        <div class="meta"><span class="pill">Всего: ${Number(broadcast.total || 0)}</span><span class="pill active">Отправлено: ${Number(broadcast.sent || 0)}</span><span class="pill">Блок: ${Number(broadcast.blocked || 0)}</span><span class="pill paused">Ошибки: ${Number(broadcast.failed || 0)}</span>${broadcast.status === "sending" ? `<button type="button" data-resume-broadcast="${esc(String(broadcast._id))}">Продолжить</button>` : ""}</div>
+      </article>`).join("")
+    : `<div class="muted">Рассылок пока не было.</div>`;
+  const content = `
+    <section class="section" style="margin-bottom:14px">
+      <h2>1. Выберите аудиторию</h2>
+      <form method="get" action="/admin/broadcasts">
+        <div class="row">
+          <div class="field"><label>Автоматизация</label><select name="campaign">${campaignOptions}</select></div>
+          <div class="field"><label>Сегмент</label><select name="segment">${segmentOptions}</select></div>
+          <div class="field"><label>Получателей</label><div class="panel" style="padding:11px 12px;box-shadow:none"><strong style="font-size:22px">${Number(options.audienceCount || 0)}</strong></div></div>
+        </div>
+        <div class="actions"><small>Для старых заявок Telegram ID ещё не сохранялся, поэтому сегмент «не отправили анкету» может включать уже оставивших заявку.</small><button type="submit">Пересчитать</button></div>
+      </form>
+    </section>
+    <section class="section" style="margin-bottom:14px">
+      <h2>2. Подготовьте сообщение</h2>
+      <form id="broadcastForm" method="post" action="/admin/broadcasts">
+        <input type="hidden" name="campaignId" value="${esc(options.campaignId || "")}">
+        <input type="hidden" name="segment" value="${esc(options.segment || "started")}">
+        <div class="field"><label>Текст сообщения</label><textarea name="text" maxlength="4096" required placeholder="&lt;b&gt;Сабақты көріп үлгердіңіз бе?&lt;/b&gt;\n\nАнкетаны толтыру 2 минуттан аспайды."></textarea><small>HTML: &lt;b&gt;жирный&lt;/b&gt;, &lt;u&gt;подчёркнутый&lt;/u&gt;, &lt;i&gt;курсив&lt;/i&gt;. С изображением максимум 1024 символа.</small></div>
+        <div class="row">
+          <div class="field"><label>Изображение</label><select name="imageId">${mediaOptions}</select></div>
+          <div class="field"><label>Текст кнопки</label><input name="buttonText" type="text" maxlength="64" placeholder="Анкетаны толтыру"></div>
+          <div class="field"><label>Ссылка кнопки</label><input name="buttonUrl" type="text" value="${esc(defaultButtonUrl)}" placeholder="${esc(publicBaseUrl || "https://example.com/")}"><small>{telegramId} заменится на ID получателя.</small></div>
+        </div>
+        <div class="row">
+          <div class="field"><label>Ваш Telegram chat ID для теста</label><input name="testChatId" type="text" inputmode="numeric" placeholder="123456789"></div>
+          <div class="field" style="display:flex;align-items:end"><button id="testBroadcast" type="button">Отправить тест себе</button></div>
+          <div class="field"><label class="toggle" style="margin:0">Подтверждаю рассылку ${Number(options.audienceCount || 0)} пользователям <input name="confirmSend" type="checkbox"></label></div>
+        </div>
+        <div id="broadcastStatus" class="panel" style="display:none;padding:14px;box-shadow:none"></div>
+        <div class="actions"><small>Рассылка идёт пакетами по 10 человек. Повторное нажатие не отправит уже обработанным пользователям.</small><button class="primary" type="submit" ${Number(options.audienceCount || 0) ? "" : "disabled"}>Начать рассылку</button></div>
+      </form>
+    </section>
+    <section class="section"><h2>История рассылок</h2><div class="stack">${history}</div></section>
+    <script>
+      const broadcastForm = document.getElementById("broadcastForm");
+      const statusBox = document.getElementById("broadcastStatus");
+      const sendButton = broadcastForm.querySelector('button[type="submit"]');
+      const showStatus = (message, error = false) => { statusBox.style.display = "block"; statusBox.textContent = message; statusBox.style.color = error ? "#9b2c2c" : "inherit"; };
+      const formParams = () => new URLSearchParams(new FormData(broadcastForm));
+      const sendBatches = async (broadcastId) => {
+        let done = false;
+        while (!done) {
+          const batchResponse = await fetch("/admin/broadcasts/" + encodeURIComponent(broadcastId) + "/send-batch", { method: "POST" });
+          const batch = await batchResponse.json();
+          if (!batchResponse.ok) throw new Error(batch.error || "Ошибка отправки пакета");
+          const current = batch.broadcast;
+          showStatus("Обработано " + current.processed + " из " + current.total + ". Отправлено: " + current.sent + ", заблокировано: " + current.blocked + ", ошибок: " + current.failed + ".");
+          done = batch.done;
+          if (!done) await new Promise((resolve) => setTimeout(resolve, 700));
+        }
+        showStatus(statusBox.textContent + " Рассылка завершена.");
+      };
+      document.querySelectorAll("[data-resume-broadcast]").forEach((button) => button.addEventListener("click", async () => {
+        button.disabled = true;
+        try { await sendBatches(button.dataset.resumeBroadcast); setTimeout(() => location.reload(), 1200); }
+        catch (error) { showStatus(error.message, true); button.disabled = false; }
+      }));
+      document.getElementById("testBroadcast").addEventListener("click", async () => {
+        showStatus("Отправляю тест...");
+        try {
+          const response = await fetch("/admin/broadcasts/test", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: formParams() });
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.error || "Ошибка теста");
+          showStatus("Тестовое сообщение отправлено.");
+        } catch (error) { showStatus(error.message, true); }
+      });
+      broadcastForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if (!broadcastForm.elements.confirmSend.checked) { showStatus("Подтвердите рассылку переключателем.", true); return; }
+        if (!confirm("Отправить сообщение ${Number(options.audienceCount || 0)} пользователям?")) return;
+        sendButton.disabled = true;
+        showStatus("Создаю рассылку...");
+        try {
+          const response = await fetch("/admin/broadcasts", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: formParams() });
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.error || "Не удалось создать рассылку");
+          await sendBatches(data.broadcastId);
+          setTimeout(() => location.reload(), 1200);
+        } catch (error) {
+          showStatus(error.message + " Рассылка сохранена; уже отправленные сообщения не будут продублированы.", true);
+          sendButton.disabled = false;
+        }
+      });
+    </script>`;
+  return renderAdminShell("Telegram-рассылки", config, content);
 }
 
 function renderCampaignCard(campaign) {
@@ -2715,6 +3033,7 @@ function renderAdmin(config) {
       <a href="/admin/campaigns">Автоматизации</a>
       <a href="/admin/posts">Posts</a>
       <a href="/admin/media">Media</a>
+      <a href="/admin/broadcasts">Рассылки</a>
       <a href="/stats">Stats</a>
       <a href="/telegram/webhook-info">Telegram webhook</a>
       <a href="/admin/logout">Logout</a>

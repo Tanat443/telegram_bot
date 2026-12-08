@@ -107,6 +107,8 @@ function renderForm(error, values) {
     ${error ? `<div class="form-error">${esc(error)}</div>` : ""}
     <form method="post" action="/consultation">
       <div class="hp" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>
+      <input type="hidden" name="telegramId" value="${esc(values.telegramId || "")}">
+      <input type="hidden" name="campaignId" value="${esc(values.campaignId || "")}">
       <fieldset><label class="field-label" for="name">1. Аты-жөніңіз</label><input class="text-input" id="name" name="name" value="${esc(values.name || "")}" placeholder="Аты-жөніңізді жазыңыз" autocomplete="name" maxlength="80" required></fieldset>
       <fieldset><label class="field-label" for="contact">2. WhatsApp нөміріңіз</label><input class="text-input" id="contact" name="contact" value="${esc(values.contact || "")}" placeholder="+7 ___ ___ __ __" autocomplete="tel" inputmode="tel" maxlength="24" required></fieldset>
       <fieldset><label class="field-label" for="occupation">3. Қазіргі уақытта немен айналысасыз?</label><input class="text-input" id="occupation" name="occupation" value="${esc(values.occupation || "")}" placeholder="Жалдамалы жұмыс, жеке кәсіп, фриланс және т.б." maxlength="120" required></fieldset>

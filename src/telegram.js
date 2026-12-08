@@ -23,7 +23,11 @@ export class TelegramBot {
     });
     const data = await response.json();
     if (!data.ok) {
-      throw new Error(`Telegram ${method} failed: ${data.description || "unknown error"}`);
+      const error = new Error(`Telegram ${method} failed: ${data.description || "unknown error"}`);
+      error.statusCode = response.status;
+      error.telegramErrorCode = data.error_code || response.status;
+      error.telegramDescription = data.description || "";
+      throw error;
     }
     return data.result;
   }
@@ -228,6 +232,28 @@ export class TelegramBot {
 
   mediaUrl(mediaId) {
     return `${normalizeUrl(process.env.PUBLIC_BASE_URL).replace(/\/$/, "")}/media/${encodeURIComponent(mediaId)}?v=${encodeURIComponent(mediaId)}`;
+  }
+
+  async sendBroadcast(chatId, { text, buttonText = "", buttonUrl = "", imageId = "" } = {}) {
+    const replyMarkup = buttonText && buttonUrl
+      ? { inline_keyboard: [[{ text: buttonText, url: buttonUrl }]] }
+      : undefined;
+    if (imageId && process.env.PUBLIC_BASE_URL) {
+      return this.api("sendPhoto", {
+        chat_id: chatId,
+        photo: this.mediaUrl(imageId),
+        caption: truncateCaption(text),
+        parse_mode: "HTML",
+        ...(replyMarkup ? { reply_markup: replyMarkup } : {})
+      });
+    }
+    return this.api("sendMessage", {
+      chat_id: chatId,
+      text,
+      parse_mode: "HTML",
+      link_preview_options: { is_disabled: true },
+      ...(replyMarkup ? { reply_markup: replyMarkup } : {})
+    });
   }
 
   async handleCallback(callback) {

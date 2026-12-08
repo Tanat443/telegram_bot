@@ -238,6 +238,179 @@ export async function getTelegramUser(userId) {
   return db.collection("telegram_users").findOne({ _id: String(userId) });
 }
 
+export async function listTelegramAudience({ campaignId = "", segment = "started" } = {}) {
+  const db = await getDb();
+  if (!db) return [];
+
+  await ensureIndexes(db);
+  const userQuery = {
+    lastChatId: { $exists: true, $ne: null },
+    broadcastBlockedAt: { $exists: false }
+  };
+
+  const eventQuery = { type: "landing_clicked", telegramId: { $nin: ["", null] } };
+  const startQuery = { type: "telegram_started", telegramId: { $nin: ["", null] } };
+  const leadQuery = { telegramId: { $nin: ["", null] } };
+  if (campaignId) {
+    eventQuery.campaignId = String(campaignId);
+    startQuery.campaignId = String(campaignId);
+    leadQuery.campaignId = String(campaignId);
+  }
+
+  const [users, startedIds, clickedIds, submittedIds] = await Promise.all([
+    db.collection("telegram_users").find(userQuery).sort({ lastStartAt: -1 }).limit(20_000).toArray(),
+    campaignId ? db.collection("events").distinct("telegramId", startQuery) : Promise.resolve([]),
+    db.collection("events").distinct("telegramId", eventQuery),
+    db.collection("consultation_leads").distinct("telegramId", leadQuery)
+  ]);
+  const started = new Set(startedIds.map(String));
+  const clicked = new Set(clickedIds.map(String));
+  const submitted = new Set(submittedIds.map(String));
+
+  return users
+    .filter((user) => {
+      const id = String(user.telegramId || user._id || "");
+      if (campaignId && !started.has(id)) return false;
+      if (segment === "clicked") return clicked.has(id);
+      if (segment === "not_clicked") return !clicked.has(id);
+      if (segment === "clicked_not_submitted") return clicked.has(id) && !submitted.has(id);
+      return true;
+    })
+    .map((user) => ({
+      telegramId: String(user.telegramId || user._id),
+      chatId: String(user.lastChatId || user.telegramId || user._id),
+      username: user.username || "",
+      firstName: user.firstName || "",
+      lastName: user.lastName || "",
+      campaignId: user.activeCampaignId || "",
+      campaignName: user.activeCampaignName || "",
+      lastStartAt: user.lastStartAt || null
+    }));
+}
+
+export async function createTelegramBroadcast({ campaignId = "", campaignName = "", segment = "started", text = "", buttonText = "", buttonUrl = "", imageId = "", recipients = [] } = {}) {
+  const db = await getDb();
+  if (!db) return null;
+
+  await ensureIndexes(db);
+  const id = new ObjectId();
+  const now = new Date();
+  await db.collection("telegram_broadcasts").insertOne({
+    _id: id,
+    campaignId: String(campaignId || ""),
+    campaignName: String(campaignName || ""),
+    segment,
+    text,
+    buttonText,
+    buttonUrl,
+    imageId,
+    status: recipients.length ? "sending" : "completed",
+    total: recipients.length,
+    processed: 0,
+    sent: 0,
+    blocked: 0,
+    failed: 0,
+    createdAt: now,
+    updatedAt: now,
+    ...(recipients.length ? {} : { completedAt: now })
+  });
+
+  if (recipients.length) {
+    await db.collection("telegram_broadcast_recipients").insertMany(recipients.map((recipient) => ({
+      _id: `${id}:${recipient.telegramId}`,
+      broadcastId: id,
+      telegramId: String(recipient.telegramId),
+      chatId: String(recipient.chatId),
+      username: recipient.username || "",
+      firstName: recipient.firstName || "",
+      status: "pending",
+      createdAt: now,
+      updatedAt: now
+    })), { ordered: false });
+  }
+
+  return String(id);
+}
+
+export async function getTelegramBroadcast(id) {
+  const db = await getDb();
+  const objectId = toObjectId(id);
+  if (!db || !objectId) return null;
+  return db.collection("telegram_broadcasts").findOne({ _id: objectId });
+}
+
+export async function listTelegramBroadcasts(limit = 20) {
+  const db = await getDb();
+  if (!db) return [];
+  await ensureIndexes(db);
+  return db.collection("telegram_broadcasts").find({}).sort({ createdAt: -1 }).limit(limit).toArray();
+}
+
+export async function claimTelegramBroadcastRecipients(broadcastId, limit = 10) {
+  const db = await getDb();
+  const objectId = toObjectId(broadcastId);
+  if (!db || !objectId) return [];
+
+  const pending = await db.collection("telegram_broadcast_recipients")
+    .find({ broadcastId: objectId, status: "pending" })
+    .sort({ createdAt: 1 })
+    .limit(Math.max(1, Math.min(Number(limit) || 10, 20)))
+    .toArray();
+  const claimed = [];
+  for (const recipient of pending) {
+    const result = await db.collection("telegram_broadcast_recipients").updateOne(
+      { _id: recipient._id, status: "pending" },
+      { $set: { status: "sending", sendingAt: new Date(), updatedAt: new Date() } }
+    );
+    if (result.modifiedCount === 1) claimed.push(recipient);
+  }
+  return claimed;
+}
+
+export async function finishTelegramBroadcastRecipient(broadcastId, recipientId, status, error = "") {
+  const db = await getDb();
+  const objectId = toObjectId(broadcastId);
+  if (!db || !objectId) return;
+  const finalStatus = ["sent", "blocked", "failed"].includes(status) ? status : "failed";
+  const now = new Date();
+  const result = await db.collection("telegram_broadcast_recipients").updateOne(
+    { _id: String(recipientId), broadcastId: objectId, status: "sending" },
+    { $set: { status: finalStatus, error: String(error || "").slice(0, 1000), finishedAt: now, updatedAt: now } }
+  );
+  if (result.modifiedCount !== 1) return;
+
+  await db.collection("telegram_broadcasts").updateOne(
+    { _id: objectId },
+    { $inc: { processed: 1, [finalStatus]: 1 }, $set: { updatedAt: now } }
+  );
+  if (finalStatus === "blocked") {
+    const recipient = await db.collection("telegram_broadcast_recipients").findOne({ _id: String(recipientId) });
+    if (recipient?.telegramId) {
+      await db.collection("telegram_users").updateOne(
+        { _id: String(recipient.telegramId) },
+        { $set: { broadcastBlockedAt: now, updatedAt: now } }
+      );
+    }
+  }
+}
+
+export async function completeTelegramBroadcastIfDone(broadcastId) {
+  const db = await getDb();
+  const objectId = toObjectId(broadcastId);
+  if (!db || !objectId) return null;
+  const remaining = await db.collection("telegram_broadcast_recipients").countDocuments({
+    broadcastId: objectId,
+    status: { $in: ["pending", "sending"] }
+  });
+  if (remaining === 0) {
+    await db.collection("telegram_broadcasts").updateOne(
+      { _id: objectId },
+      { $set: { status: "completed", completedAt: new Date(), updatedAt: new Date() } }
+    );
+  }
+  return db.collection("telegram_broadcasts").findOne({ _id: objectId });
+}
+
 export async function getStats(filters = {}) {
   const db = await getDb();
   if (!db) return null;
@@ -547,7 +720,11 @@ async function ensureIndexes(db) {
     db.collection("events").createIndex({ campaignId: 1, mediaId: 1, type: 1, createdAt: -1 }),
     db.collection("consultation_leads").createIndex({ createdAt: -1 }),
     db.collection("consultation_leads").createIndex({ status: 1, createdAt: -1 }),
-    db.collection("telegram_users").createIndex({ updatedAt: -1 })
+    db.collection("consultation_leads").createIndex({ telegramId: 1, campaignId: 1 }),
+    db.collection("telegram_users").createIndex({ updatedAt: -1 }),
+    db.collection("telegram_users").createIndex({ activeCampaignId: 1, lastStartAt: -1 }),
+    db.collection("telegram_broadcasts").createIndex({ createdAt: -1 }),
+    db.collection("telegram_broadcast_recipients").createIndex({ broadcastId: 1, status: 1, createdAt: 1 })
   ]);
 
   indexesEnsured = true;
