@@ -1366,10 +1366,9 @@ function renderStats(stats, filters = {}, options = {}) {
     th { color: var(--muted); font-size: 11px; text-transform: uppercase; }
     th:first-child, td:first-child { text-align: left; }
     tbody a { color: var(--blue); font-weight: 800; text-decoration: none; }
+    ${adminNavbarCss()}
     @media (max-width: 900px) {
       main { width: min(100% - 20px, 1120px); padding-top: 16px; }
-      .topbar { display: block; }
-      .nav { justify-content: flex-start; margin-top: 14px; }
       .grid, .layout, .funnel, .filters { grid-template-columns: 1fr; }
       .clear-row { display: grid; }
       .recipient-head { display: grid; }
@@ -1380,17 +1379,14 @@ function renderStats(stats, filters = {}, options = {}) {
 </head>
 <body>
 <main>
-  <div class="topbar">
+  ${renderAdminNavbar("/stats")}
+  <header class="page-heading">
     <div>
-      <h1>Stats</h1>
+      <h1>Статистика</h1>
       <p class="subtitle">Статистика по кампаниям и сквозной воронке Instagram → Telegram → landing.</p>
     </div>
-    <nav class="nav">
-      <a href="/admin">Admin</a>
-      <a href="/stats?${esc(jsonQuery)}">JSON</a>
-      <a href="/admin/logout">Logout</a>
-    </nav>
-  </div>
+    <a class="button secondary" href="/stats?${esc(jsonQuery)}">Открыть JSON</a>
+  </header>
 
   <form class="panel filters" method="get" action="/stats">
     <div class="field">
@@ -1969,7 +1965,56 @@ function scriptJson(value) {
   return JSON.stringify(value).replaceAll("<", "\\u003c");
 }
 
-function renderAdminShell(title, config, content) {
+function renderAdminNavbar(activePath = "") {
+  const items = [
+    ["/admin/campaigns", "Автоматизации"],
+    ["/admin/broadcasts", "Рассылки"],
+    ["/admin/posts", "Публикации"],
+    ["/admin/media", "Медиа"],
+    ["/stats", "Статистика"],
+    ["/telegram/webhook-info", "Webhook"]
+  ];
+  const isActive = (href) => href === "/admin/campaigns"
+    ? activePath.startsWith("/admin/campaigns")
+    : activePath === href;
+  return `<nav class="admin-navbar" aria-label="Административная навигация">
+    <a class="admin-brand" href="/admin/campaigns" aria-label="Asqat Automation">
+      <span class="admin-brand-mark">AK</span>
+      <span class="admin-brand-copy"><strong>Asqat</strong><small>Automation</small></span>
+    </a>
+    <div class="admin-nav-links">
+      ${items.map(([href, label]) => `<a href="${href}"${isActive(href) ? ` class="active" aria-current="page"` : ""}>${label}</a>`).join("")}
+    </div>
+    <a class="admin-logout" href="/admin/logout">Выйти</a>
+  </nav>`;
+}
+
+function adminNavbarCss() {
+  return `
+    .admin-navbar { position: sticky; top: 12px; z-index: 50; min-height: 68px; margin-bottom: 30px; padding: 10px 12px; display: flex; align-items: center; gap: 16px; border: 1px solid rgba(255,255,255,.82); border-radius: 20px; background: linear-gradient(135deg,rgba(255,255,255,.72),rgba(239,247,255,.52)); box-shadow: 0 18px 54px rgba(28,48,82,.16), inset 0 1px 0 rgba(255,255,255,.95); backdrop-filter: blur(28px) saturate(175%); -webkit-backdrop-filter: blur(28px) saturate(175%); }
+    .admin-brand { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; padding-right: 4px; }
+    .admin-brand-mark { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 14px; color: #fff; background: linear-gradient(135deg,var(--blue),var(--teal)); box-shadow: 0 9px 24px rgba(29,95,214,.24); font-size: 13px; font-weight: 900; letter-spacing: -.03em; }
+    .admin-brand-copy { display: grid; line-height: 1; }
+    .admin-brand-copy strong { font-size: 14px; }
+    .admin-brand-copy small { margin-top: 4px; color: var(--muted); font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+    .admin-nav-links { min-width: 0; flex: 1; display: flex; align-items: center; justify-content: center; gap: 5px; }
+    .admin-nav-links a, .admin-logout { min-height: 40px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid transparent; border-radius: 12px; color: var(--muted); padding: 9px 11px; text-decoration: none; font-size: 13px; font-weight: 800; white-space: nowrap; transition: background .18s ease,color .18s ease,transform .18s ease,box-shadow .18s ease; }
+    .admin-nav-links a:hover, .admin-logout:hover { color: var(--ink); background: rgba(255,255,255,.68); transform: translateY(-1px); }
+    .admin-nav-links a.active { color: #fff; border-color: rgba(255,255,255,.58); background: linear-gradient(135deg,var(--blue),var(--teal)); box-shadow: 0 9px 24px rgba(29,95,214,.2); }
+    .admin-logout { flex: 0 0 auto; color: #93431f; background: rgba(255,247,242,.58); border-color: rgba(217,107,75,.12); }
+    .page-heading { margin: 0 2px 22px; display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; }
+    .page-heading h1 { margin: 0; }
+    .page-heading .subtitle { margin: 8px 0 0; }
+    @media (max-width: 960px) {
+      .admin-navbar { position: relative; top: 0; display: grid; grid-template-columns: 1fr auto; gap: 10px; margin-bottom: 22px; }
+      .admin-nav-links { grid-column: 1 / -1; order: 3; justify-content: flex-start; overflow-x: auto; padding-bottom: 2px; scrollbar-width: thin; }
+      .admin-brand-copy { display: none; }
+      .page-heading { display: block; }
+    }
+  `;
+}
+
+function renderAdminShell(title, config, content, activePath = "/admin/campaigns") {
   return `<!doctype html>
 <html lang="ru">
 <head>
@@ -2073,10 +2118,9 @@ function renderAdminShell(title, config, content) {
     .post-thumb { width: 64px; height: 64px; border-radius: 8px; object-fit: cover; border: 1px solid rgba(255,255,255,.72); background: rgba(255,255,255,.5); display: grid; place-items: center; color: var(--muted); font-size: 11px; text-align: center; }
     .post-option strong, .post-option small { display: block; overflow-wrap: anywhere; }
     .actions { display: flex; justify-content: space-between; gap: 14px; align-items: center; }
+    ${adminNavbarCss()}
     @media (max-width: 900px) {
       main { width: min(100% - 20px, 1160px); padding-top: 16px; }
-      .topbar { display: block; }
-      .nav { justify-content: flex-start; margin-top: 14px; }
       .grid, .row, .toggles, .post-picker { grid-template-columns: 1fr; }
       .actions { display: grid; }
     }
@@ -2084,20 +2128,13 @@ function renderAdminShell(title, config, content) {
 </head>
 <body>
 <main>
-  <div class="topbar">
+  ${renderAdminNavbar(activePath)}
+  <header class="page-heading">
     <div>
       <h1>${esc(title)}</h1>
       <p class="subtitle">Автоматизации используют один Telegram bot, а нужный сценарий выбирается через start payload.</p>
     </div>
-    <nav class="nav">
-      <a href="/admin/campaigns">Автоматизации</a>
-      <a href="/admin/posts">Posts</a>
-      <a href="/admin/media">Media</a>
-      <a href="/stats">Stats</a>
-      <a href="/telegram/webhook-info">Webhook</a>
-      <a href="/admin/logout">Logout</a>
-    </nav>
-  </div>
+  </header>
   ${content}
 </main>
 </body>
@@ -2114,7 +2151,7 @@ function renderCampaignList(config) {
     <section class="grid">
       ${campaigns.length ? campaigns.map(renderCampaignCard).join("") : renderEmptyCampaignCard()}
     </section>`;
-  return renderAdminShell("Автоматизации", config, content);
+  return renderAdminShell("Автоматизации", config, content, "/admin/campaigns");
 }
 
 function renderTelegramBroadcasts(config, options = {}) {
@@ -2231,7 +2268,7 @@ function renderTelegramBroadcasts(config, options = {}) {
         }
       });
     </script>`;
-  return renderAdminShell("Telegram-рассылки", config, content);
+  return renderAdminShell("Telegram-рассылки", config, content, "/admin/broadcasts");
 }
 
 function renderCampaignCard(campaign) {
@@ -2628,7 +2665,7 @@ function renderCampaignEditor(config, campaign, existing, posts = [], mediaFiles
       syncConditionalUi();
       showStep(0);
     </script>`;
-  return renderAdminShell(existing ? "Редактировать автоматизацию" : "Новая автоматизация", config, content);
+  return renderAdminShell(existing ? "Редактировать автоматизацию" : "Новая автоматизация", config, content, "/admin/campaigns");
 }
 
 function renderPostPicker(posts, selectedIds) {
@@ -2747,7 +2784,7 @@ function renderMediaLibrary(config, files, mongoEnabled) {
         });
       }
     </script>`;
-  return renderAdminShell("Media library", config, content);
+  return renderAdminShell("Медиатека", config, content, "/admin/media");
 }
 
 function renderInstagramPosts(config, posts, mongoEnabled) {
@@ -2791,7 +2828,7 @@ function renderInstagramPosts(config, posts, mongoEnabled) {
         });
       }
     </script>`;
-  return renderAdminShell("Instagram posts", config, content);
+  return renderAdminShell("Публикации Instagram", config, content, "/admin/posts");
 }
 
 function renderInstagramPostGrid(posts) {
@@ -3012,9 +3049,8 @@ function renderAdmin(config) {
       min-width: 170px;
     }
     .hint { color: var(--muted); font-size: 13px; }
+    ${adminNavbarCss()}
     @media (max-width: 860px) {
-      .topbar { display: block; }
-      .nav { justify-content: flex-start; margin-top: 14px; }
       .row, .toggles { grid-template-columns: 1fr; }
       main { width: min(100% - 20px, 1120px); padding-top: 16px; }
       .actions { display: block; }
@@ -3024,21 +3060,13 @@ function renderAdmin(config) {
 </head>
 <body>
 <main>
-  <div class="topbar">
+  ${renderAdminNavbar("/admin")}
+  <header class="page-heading">
     <div>
       <h1>Instagram Telegram Gate</h1>
       <p class="subtitle">Панель сценария: комментарий или Direct в Instagram, переход в Telegram, проверка подписки и выдача лендинга.</p>
     </div>
-    <nav class="nav">
-      <a href="/admin/campaigns">Автоматизации</a>
-      <a href="/admin/posts">Posts</a>
-      <a href="/admin/media">Media</a>
-      <a href="/admin/broadcasts">Рассылки</a>
-      <a href="/stats">Stats</a>
-      <a href="/telegram/webhook-info">Telegram webhook</a>
-      <a href="/admin/logout">Logout</a>
-    </nav>
-  </div>
+  </header>
   <form method="post" action="/admin" enctype="multipart/form-data">
     <section class="section">
       <h2>Основное</h2>
