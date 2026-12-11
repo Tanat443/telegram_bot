@@ -1,4 +1,4 @@
-const DEFAULT_LESSON_VIDEO_URL = "https://player.vimeo.com/video/1252811020?h=1489c9402e&autopause=0&player_id=0&app_id=58479&autoplay=1&muted=1";
+const DEFAULT_LESSON_VIDEO_URL = "https://pub-ec394c5237fb4fbba01e24263afd7ee5.r2.dev/video/lesson.mp4";
 
 export function renderLessonPage({ videoUrl = "", posterUrl = "", sent = false, error = "", openConsultation = false, values = {} } = {}) {
   const lessonVideoUrl = safeMediaUrl(videoUrl) || DEFAULT_LESSON_VIDEO_URL;
@@ -162,7 +162,7 @@ function renderVideo(videoUrl, posterUrl) {
   const vimeoUrl = vimeoEmbedUrl(url);
   if (vimeoUrl) return `<iframe src="${esc(vimeoUrl)}" title="3-нұсқа" allow="autoplay; fullscreen; picture-in-picture; clipboard-write; encrypted-media; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>`;
   const poster = safeMediaUrl(posterUrl);
-  return `<video controls playsinline preload="metadata"${poster ? ` poster="${esc(poster)}"` : ""}><source src="${esc(url)}">Браузеріңіз видеоны қолдамайды.</video>`;
+  return `<video controls controlslist="nodownload noremoteplayback" disablepictureinpicture playsinline autoplay muted preload="metadata" oncontextmenu="return false"${poster ? ` poster="${esc(poster)}"` : ""}><source src="${esc(url)}" type="video/mp4">Браузеріңіз видеоны қолдамайды.</video>`;
 }
 
 function youtubeVideoId(value) {
