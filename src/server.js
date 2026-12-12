@@ -267,7 +267,7 @@ function isTelegramWebhookPath(pathname) {
 }
 
 async function handleLessonConsultation(req, res) {
-  const form = await readForm(req, ["barriers"]);
+  const form = await readForm(req);
   if (form.website) {
     res.writeHead(303, { location: "/?sent=1" });
     res.end();
@@ -280,17 +280,14 @@ async function handleLessonConsultation(req, res) {
     occupation: String(form.occupation || "").trim().slice(0, 120),
     income: String(form.income || "").trim().slice(0, 40),
     savings: String(form.savings || "").trim().slice(0, 40),
-    experience: String(form.experience || "").trim().slice(0, 40),
-    barriers: Array.isArray(form.barriers) ? form.barriers.map((value) => String(value).trim().slice(0, 60)) : [],
-    barrierOther: String(form.barrierOther || "").trim().slice(0, 240),
-    city: String(form.city || "").trim().slice(0, 80),
+    request: String(form.request || "").trim().slice(0, 500),
+    cityCode: String(form.city || "").trim().slice(0, 20),
     telegramId: cleanTelegramId(form.telegramId),
     campaignId: cleanCampaignId(form.campaignId)
   };
   const allowedRanges = new Set(["under_500k", "500k_1m", "1m_2m", "over_2m"]);
-  const allowedExperience = new Set(["none", "under_6m", "over_6m"]);
-  const allowedBarriers = new Set(["dont_know_start", "fear_loss", "dont_know_halal", "no_results", "dont_know_timing"]);
-  values.barriers = [...new Set(values.barriers.filter((value) => allowedBarriers.has(value)))];
+  const cityLabels = { astana: "Астана", other: "Басқа қала" };
+  values.city = cityLabels[values.cityCode] || "";
   let error = "";
   if (
     !values.name ||
@@ -298,8 +295,7 @@ async function handleLessonConsultation(req, res) {
     !values.occupation ||
     !allowedRanges.has(values.income) ||
     !allowedRanges.has(values.savings) ||
-    !allowedExperience.has(values.experience) ||
-    (!values.barriers.length && !values.barrierOther) ||
+    !values.request ||
     !values.city
   ) {
     error = "Барлық міндетті жолды толтыр.";
@@ -348,18 +344,6 @@ async function sendConsultationLeadToGoogleSheets(values, leadId) {
     "1m_2m": "1 000 000 – 2 000 000 теңге",
     over_2m: "2 000 000 теңгеден жоғары"
   };
-  const experienceLabels = {
-    none: "Әлі бастаған жоқпын",
-    under_6m: "6 айға жетпеді",
-    over_6m: "6 айдан асты"
-  };
-  const barrierLabels = {
-    dont_know_start: "Инвестицияны неден бастарымды білмеймін",
-    fear_loss: "Ақшамды жоғалтып алудан қорқамын",
-    dont_know_halal: "Халал акцияларды қалай табуды білмеймін",
-    no_results: "Инвестиция жасап жүрмін, бірақ нәтиже жоқ",
-    dont_know_timing: "Акцияны қашан алып, қашан сату керегін білмеймін"
-  };
   const response = await fetch(webhookUrl, {
     method: "POST",
     headers: { "content-type": "text/plain;charset=utf-8" },
@@ -375,12 +359,14 @@ async function sendConsultationLeadToGoogleSheets(values, leadId) {
       incomeCode: values.income,
       savings: rangeLabels[values.savings] || values.savings,
       savingsCode: values.savings,
-      experience: experienceLabels[values.experience] || values.experience,
-      experienceCode: values.experience,
-      barriers: values.barriers.map((value) => barrierLabels[value] || value),
-      barrierCodes: values.barriers,
-      barrierOther: values.barrierOther,
+      request: values.request,
+      experience: values.request,
+      experienceCode: "",
+      barriers: [],
+      barrierCodes: [],
+      barrierOther: "",
       city: values.city,
+      cityCode: values.cityCode,
       telegramId: values.telegramId,
       campaignId: values.campaignId
     }),

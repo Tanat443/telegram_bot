@@ -16,7 +16,7 @@ export function renderLessonPage({ videoUrl = "", posterUrl = "", sent = false, 
     html, body { margin:0; min-height:100%; }
     body { color:var(--ink); background:radial-gradient(100% 72% at 8% 8%,rgba(255,255,255,.62),transparent 48%),radial-gradient(90% 70% at 100% 46%,rgba(255,255,255,.44),transparent 48%),var(--paper); font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
     body::before { content:""; position:fixed; inset:0; pointer-events:none; opacity:.32; background:radial-gradient(75% 60% at -8% 20%,transparent 62%,rgba(180,146,98,.12) 62.3%,transparent 62.8%),radial-gradient(76% 62% at 108% 78%,transparent 62%,rgba(180,146,98,.1) 62.3%,transparent 62.8%); z-index:0; }
-    button, input { font:inherit; }
+    button, input, textarea { font:inherit; }
     .lesson { width:min(1180px,100%); height:100svh; min-height:620px; margin:0 auto; padding:10px clamp(16px,3vw,36px) 6px; display:flex; flex-direction:column; align-items:center; justify-content:space-between; gap:7px; position:relative; z-index:1; overflow:hidden; }
     .copy { width:100%; text-align:center; position:relative; z-index:1; }
     .author { display:flex; align-items:center; justify-content:center; gap:20px; min-height:28px; color:var(--green); font-size:clamp(16px,1.7vw,20px); font-weight:700; letter-spacing:-.03em; }
@@ -110,9 +110,8 @@ export function renderLessonPage({ videoUrl = "", posterUrl = "", sent = false, 
 }
 
 function renderForm(error, values) {
-  return `<h2 class="modal-title">Асқат Құралдың 5 айлық менторлық тобына жазылу</h2>
-    <p class="modal-intro">Халал инвестицияны үйреніп, өз инвестициялық портфеліңізді өзіңіз басқарғыңыз келе ме?</p>
-    <p class="modal-intro">Онда анкетаны толтырып, өзіңіз туралы қысқаша ақпарат қалдырыңыз. Мен сізбен жеке байланысып, менторлық топтың бағдарламасы, оқу форматы және қатысу шарттары туралы толық ақпарат беремін.</p>
+  return `<h2 class="modal-title">Асқат Құралдың 30-40 минуттық тегін разборына жазылу</h2>
+    <p class="modal-intro">Анкетада 7 сұрақ бар, барлық сұраққа жауап толтыру шамамен 1-2 минут уақыт алады. Тегін созвонда жеке менімен көрісіп - инвестиция стратегиясыңызға разбор жасаймыз. Адамдарды анкета арқылы іріктеп аламын. Және менімен ұзақ мерзімді жұмыс жайында айтып беремін. Көріскенше!</p>
     ${error ? `<div class="form-error">${esc(error)}</div>` : ""}
     <form method="post" action="/consultation">
       <div class="hp" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>
@@ -120,7 +119,7 @@ function renderForm(error, values) {
       <input type="hidden" name="campaignId" value="${esc(values.campaignId || "")}">
       <fieldset><label class="field-label" for="name">1. Аты-жөніңіз</label><input class="text-input" id="name" name="name" value="${esc(values.name || "")}" placeholder="Аты-жөніңізді жазыңыз" autocomplete="name" maxlength="80" required></fieldset>
       <fieldset><label class="field-label" for="contact">2. WhatsApp нөміріңіз</label><input class="text-input" id="contact" name="contact" value="${esc(values.contact || "")}" placeholder="+7 ___ ___ __ __" autocomplete="tel" inputmode="tel" maxlength="24" required></fieldset>
-      <fieldset><label class="field-label" for="occupation">3. Қазіргі уақытта немен айналысасыз?</label><input class="text-input" id="occupation" name="occupation" value="${esc(values.occupation || "")}" placeholder="Жалдамалы жұмыс, жеке кәсіп, фриланс және т.б." maxlength="120" required></fieldset>
+      <fieldset><label class="field-label" for="occupation">3. Немен айналысасыз?</label><input class="text-input" id="occupation" name="occupation" value="${esc(values.occupation || "")}" placeholder="Жалдамалы жұмыс, жеке кәсіп, фриланс және т.б." maxlength="120" required></fieldset>
       <fieldset><legend>4. Ай сайынғы табысыңыз қанша?</legend><div class="radio-list">
         ${radioOption("income", "under_500k", "500 000 теңгеге дейін", values.income)}
         ${radioOption("income", "500k_1m", "500 000 – 1 000 000 теңге", values.income)}
@@ -133,20 +132,12 @@ function renderForm(error, values) {
         ${radioOption("savings", "1m_2m", "1 000 000 – 2 000 000 теңге", values.savings)}
         ${radioOption("savings", "over_2m", "2 000 000 теңгеден жоғары", values.savings)}
       </div></fieldset>
-      <fieldset><legend>6. Инвестиция бастағаныңызға қанша уақыт болды?</legend><div class="radio-list">
-        ${radioOption("experience", "none", "Әлі бастаған жоқпын", values.experience)}
-        ${radioOption("experience", "under_6m", "6 айға жетпеді", values.experience)}
-        ${radioOption("experience", "over_6m", "6 айдан асты", values.experience)}
+      <fieldset><label class="field-label" for="request">6. Инвестиция бойынша разборға запросыңыз қандай?</label><textarea class="text-input" id="request" name="request" rows="4" placeholder="Сұрағыңызды немесе жағдайыңызды қысқаша жазыңыз" maxlength="500" required>${esc(values.request || "")}</textarea></fieldset>
+      <fieldset><legend>7. Қай қаладан боласыз?</legend><div class="radio-list">
+        ${radioOption("city", "astana", "Астана", values.cityCode || values.city)}
+        ${radioOption("city", "other", "Басқа қала", values.cityCode || values.city)}
       </div></fieldset>
-      <fieldset><legend>7. Қазір инвестиция жасауға не кедергі болып жүр?</legend><div class="radio-list">
-        ${checkboxOption("barriers", "dont_know_start", "Инвестицияны неден бастарымды білмеймін", values.barriers)}
-        ${checkboxOption("barriers", "fear_loss", "Ақшамды жоғалтып алудан қорқамын", values.barriers)}
-        ${checkboxOption("barriers", "dont_know_halal", "Халал акцияларды қалай табуды білмеймін", values.barriers)}
-        ${checkboxOption("barriers", "no_results", "Инвестиция жасап жүрмін, бірақ нәтиже жоқ", values.barriers)}
-        ${checkboxOption("barriers", "dont_know_timing", "Акцияны қашан алып, қашан сату керегін білмеймін", values.barriers)}
-      </div><input class="text-input other-input" name="barrierOther" value="${esc(values.barrierOther || "")}" placeholder="Басқа себеп болса, жазыңыз" maxlength="240"></fieldset>
-      <fieldset><label class="field-label" for="city">8. Қай қалада тұрасыз?</label><input class="text-input" id="city" name="city" value="${esc(values.city || "")}" placeholder="Қалаңызды жазыңыз" maxlength="80" required></fieldset>
-      <button class="button submit" type="submit">Менторлық топқа өтінім қалдыру</button>
+      <button class="button submit" type="submit">Жеке разборға өтінім қалдыру</button>
     </form>`;
 }
 
@@ -162,7 +153,7 @@ function renderVideo(videoUrl, posterUrl) {
   const vimeoUrl = vimeoEmbedUrl(url);
   if (vimeoUrl) return `<iframe src="${esc(vimeoUrl)}" title="3-нұсқа" allow="autoplay; fullscreen; picture-in-picture; clipboard-write; encrypted-media; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>`;
   const poster = safeMediaUrl(posterUrl);
-  return `<video controls controlslist="nodownload noremoteplayback" disablepictureinpicture playsinline autoplay muted preload="metadata" oncontextmenu="return false"${poster ? ` poster="${esc(poster)}"` : ""}><source src="${esc(url)}" type="video/mp4">Браузеріңіз видеоны қолдамайды.</video>`;
+  return `<video controls controlslist="nodownload noremoteplayback" disablepictureinpicture playsinline autoplay preload="metadata" oncontextmenu="return false"${poster ? ` poster="${esc(poster)}"` : ""}><source src="${esc(url)}" type="video/mp4">Браузеріңіз видеоны қолдамайды.</video>`;
 }
 
 function youtubeVideoId(value) {
