@@ -1,7 +1,9 @@
 const DEFAULT_LESSON_VIDEO_URL = "https://pub-ec394c5237fb4fbba01e24263afd7ee5.r2.dev/video/lesson.mp4";
+const DEFAULT_LESSON_POSTER_URL = "/images/lesson-cover.png";
 
 export function renderLessonPage({ videoUrl = "", posterUrl = "", sent = false, error = "", openConsultation = false, values = {} } = {}) {
   const lessonVideoUrl = safeMediaUrl(videoUrl) || DEFAULT_LESSON_VIDEO_URL;
+  const lessonPosterUrl = safeMediaUrl(posterUrl) || DEFAULT_LESSON_POSTER_URL;
   return `<!doctype html>
 <html lang="kk">
 <head>
@@ -32,6 +34,15 @@ export function renderLessonPage({ videoUrl = "", posterUrl = "", sent = false, 
     .video-shell { width:100%; padding:8px; border-radius:24px; background:#08281f; box-shadow:var(--shadow); position:relative; overflow:hidden; }
     .video-label { position:absolute; left:30px; top:30px; z-index:2; padding:9px 13px; border-radius:999px; color:#fff; background:rgba(8,23,18,.74); backdrop-filter:blur(12px); font-size:12px; font-weight:900; letter-spacing:.1em; }
     .video-shell video, .video-shell iframe { width:100%; aspect-ratio:16/9; display:block; border:0; border-radius:17px; background:#06100c; }
+    .custom-video { width:100%; aspect-ratio:16/9; position:relative; overflow:hidden; border-radius:17px; background:#06100c; }
+    .custom-video video { width:100%; height:100%; aspect-ratio:auto; object-fit:cover; }
+    .video-play { position:absolute; inset:0; z-index:3; width:100%; border:0; display:grid; place-items:center; color:var(--green-deep); background:transparent; cursor:pointer; }
+    .video-play::before { content:""; position:absolute; inset:0; background:linear-gradient(180deg,rgba(0,0,0,.04),rgba(0,0,0,.17)); transition:opacity .2s ease; }
+    .video-play:hover::before { opacity:.72; }
+    .video-play-icon { width:clamp(68px,9vw,92px); height:clamp(68px,9vw,92px); position:relative; display:grid; place-items:center; border:1px solid rgba(255,255,255,.58); border-radius:50%; color:var(--green-deep); background:linear-gradient(135deg,#ffeda9,var(--gold-light)); box-shadow:0 18px 46px rgba(0,0,0,.32); transition:transform .2s ease,box-shadow .2s ease; }
+    .video-play:hover .video-play-icon { transform:scale(1.06); box-shadow:0 22px 56px rgba(0,0,0,.4); }
+    .video-play-icon svg { width:34%; height:34%; margin-left:6%; fill:currentColor; }
+    .custom-video.is-playing .video-play { display:none; }
     .video-empty { width:100%; aspect-ratio:16/9; border-radius:17px; display:grid; place-items:center; color:#fff; background:radial-gradient(circle at center,#265241,#06100c 70%); }
     .video-empty span { width:96px; height:96px; border-radius:50%; display:grid; place-items:center; background:var(--lime); color:var(--green); font-size:35px; padding-left:6px; }
     .cta-panel { width:100%; min-height:82px; padding:10px clamp(22px,4vw,52px); border-radius:22px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; color:#fff; background:linear-gradient(135deg,var(--green-deep),#00624d); box-shadow:0 18px 48px rgba(0,61,49,.2); }
@@ -77,7 +88,7 @@ export function renderLessonPage({ videoUrl = "", posterUrl = "", sent = false, 
       <p class="lead">Қалай 500 000 теңгемен бастап, халал акциялар арқылы ұзақ<br>мерзімде пассивті табысқа шығуға болады?</p>
     </section>
     <section class="video-column" aria-label="Сабақ видеосы">
-      <div class="video-shell"><div class="video-label">Сабақ видеосы</div>${renderVideo(lessonVideoUrl, posterUrl)}</div>
+      <div class="video-shell"><div class="video-label">Сабақ видеосы</div>${renderVideo(lessonVideoUrl, lessonPosterUrl)}</div>
     </section>
     <section class="cta-panel" aria-label="Тегін талдауға жазылу">
       <button class="button" type="button" data-open-consultation>Тегін талдауға жазылу</button>
@@ -101,6 +112,26 @@ export function renderLessonPage({ videoUrl = "", posterUrl = "", sent = false, 
     const closeDialog = () => { dialog.close(); setConsultationUrl(false); };
     document.querySelectorAll('[data-open-consultation]').forEach((button) => button.addEventListener('click', openDialog));
     document.querySelectorAll('[data-close-consultation]').forEach((button) => button.addEventListener('click', closeDialog));
+    document.querySelectorAll('[data-video-player]').forEach((player) => {
+      const video = player.querySelector('video');
+      const playButton = player.querySelector('[data-video-play]');
+      if (!video || !playButton) return;
+      playButton.addEventListener('click', async () => {
+        video.muted = false;
+        video.controls = true;
+        try {
+          await video.play();
+          player.classList.add('is-playing');
+        } catch {
+          video.controls = true;
+        }
+      });
+      video.addEventListener('ended', () => {
+        video.currentTime = 0;
+        video.controls = false;
+        player.classList.remove('is-playing');
+      });
+    });
     dialog.addEventListener('click', (event) => { if (event.target === dialog) closeDialog(); });
     dialog.addEventListener('cancel', (event) => { event.preventDefault(); closeDialog(); });
     if (dialog.hasAttribute('data-auto-open')) dialog.showModal();
@@ -153,7 +184,7 @@ function renderVideo(videoUrl, posterUrl) {
   const vimeoUrl = vimeoEmbedUrl(url);
   if (vimeoUrl) return `<iframe src="${esc(vimeoUrl)}" title="3-нұсқа" allow="autoplay; fullscreen; picture-in-picture; clipboard-write; encrypted-media; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>`;
   const poster = safeMediaUrl(posterUrl);
-  return `<video controls controlslist="nodownload noremoteplayback" disablepictureinpicture playsinline autoplay preload="metadata" oncontextmenu="return false"${poster ? ` poster="${esc(poster)}"` : ""}><source src="${esc(url)}" type="video/mp4">Браузеріңіз видеоны қолдамайды.</video>`;
+  return `<div class="custom-video" data-video-player><video controlslist="nodownload noremoteplayback" disablepictureinpicture playsinline preload="metadata" oncontextmenu="return false"${poster ? ` poster="${esc(poster)}"` : ""}><source src="${esc(url)}" type="video/mp4">Браузеріңіз видеоны қолдамайды.</video><button class="video-play" type="button" data-video-play aria-label="Сабақ видеосын ойнату"><span class="video-play-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5.3v13.4c0 .8.9 1.3 1.6.8l10-6.7a1 1 0 0 0 0-1.6l-10-6.7A1 1 0 0 0 8 5.3Z"/></svg></span></button></div>`;
 }
 
 function youtubeVideoId(value) {

@@ -75,6 +75,17 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (req.method === "GET" && url.pathname === "/images/lesson-cover.png") {
+      const lessonCover = await fs.readFile(new URL("../public/images/lesson-cover.png", import.meta.url));
+      res.writeHead(200, {
+        "content-type": "image/png",
+        "content-length": lessonCover.length,
+        "cache-control": "public, max-age=31536000, immutable"
+      });
+      res.end(lessonCover);
+      return;
+    }
+
     if (req.method === "GET" && url.pathname === "/privacy") {
       return sendHtml(res, renderPrivacyPolicy());
     }
