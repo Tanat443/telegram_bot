@@ -41,7 +41,7 @@ export function renderLessonPage({ videoUrl = "", posterUrl = "", sent = false, 
     .video-play:hover::before { opacity:.72; }
     .video-play-icon { width:clamp(68px,9vw,92px); height:clamp(68px,9vw,92px); position:relative; display:grid; place-items:center; border:1px solid rgba(255,255,255,.58); border-radius:50%; color:var(--green-deep); background:linear-gradient(135deg,#ffeda9,var(--gold-light)); box-shadow:0 18px 46px rgba(0,0,0,.32); transition:transform .2s ease,box-shadow .2s ease; }
     .video-play:hover .video-play-icon { transform:scale(1.06); box-shadow:0 22px 56px rgba(0,0,0,.4); }
-    .video-play-icon svg { width:34%; height:34%; margin-left:6%; fill:currentColor; }
+    .video-play-icon svg { width:34%; height:34%; margin-left:2%; fill:currentColor; }
     .custom-video.is-playing .video-play { display:none; }
     .video-empty { width:100%; aspect-ratio:16/9; border-radius:17px; display:grid; place-items:center; color:#fff; background:radial-gradient(circle at center,#265241,#06100c 70%); }
     .video-empty span { width:96px; height:96px; border-radius:50%; display:grid; place-items:center; background:var(--lime); color:var(--green); font-size:35px; padding-left:6px; }
