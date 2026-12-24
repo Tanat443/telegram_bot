@@ -42,9 +42,10 @@ export class MetaClient {
       const isReply = Boolean(value.parent_id);
       const actorId = getCommentActorId(value);
       const mediaId = getCommentMediaId(value);
-      const campaign = this.findCommentCampaign(campaigns, mediaId, text);
+      const campaign = this.findCommentCampaign(campaigns, mediaId, text, value.media?.media_product_type);
       if (!commentId || !campaign) continue;
       const campaignConfig = mergeConfigWithCampaign(config, campaign);
+      if (campaign.paidChannel) campaignConfig.paidSource = "reels";
       if (isReply) {
         console.log(`Skipped reply comment: ${commentId}`);
         await recordEvent("instagram_comment_reply_skipped", campaignEvent(campaign, { commentId, mediaId }));
@@ -106,12 +107,20 @@ export class MetaClient {
 
       const text = message.text || "";
       const hasShare = Boolean(message.attachments?.some((item) => item.type === "share"));
-      const campaign = this.findMessagingCampaign(campaigns, text, hasShare);
+      const storyId = message.reply_to?.story?.id;
+      const campaign = this.findMessagingCampaign(campaigns, text, hasShare, storyId);
       if (!campaign) continue;
       const campaignConfig = mergeConfigWithCampaign(config, campaign);
+      if (campaign.paidChannel) {
+        if (message.is_echo || message.is_self) continue;
+        campaignConfig.paidSource = "stories";
+      }
 
-      const recipientKey = instagramRecipientKey(senderId, campaign.id);
-      const alreadyContacted = await this.hasCampaignRecipient(senderId, campaign.id);
+      const recipientKey = instagramRecipientKey(senderId, campaign.id, campaign.paidChannel ? `story:${storyId}` : "");
+      const dedupe = !campaign.paidChannel || campaignConfig.instagram.recipientDedupeEnabled !== false;
+      const alreadyContacted = campaign.paidChannel
+        ? dedupe && await hasInstagramRecipient(recipientKey)
+        : await this.hasCampaignRecipient(senderId, campaign.id);
       if (alreadyContacted === true) {
         console.log(`Skipped already contacted Instagram DM sender: ${senderId}; campaign=${campaign.id}`);
         await recordEvent("instagram_recipient_duplicate_skipped", campaignEvent(campaign, {
@@ -129,9 +138,10 @@ export class MetaClient {
         text
       }));
       const sent = await this.sendDirectMessage(senderId, campaignConfig);
-      if (sent) {
+      if (sent && dedupe) {
         await markInstagramRecipientOnce(recipientKey, {
-          source: "direct_message",
+          source: campaign.paidChannel ? "story_reply" : "direct_message",
+          ...(campaign.paidChannel ? { mediaId: storyId } : {}),
           campaignId: campaign.id,
           campaignName: campaign.name,
           instagramUserId: senderId,
@@ -147,16 +157,29 @@ export class MetaClient {
     return keywords.some((keyword) => normalized.includes(String(keyword).toLowerCase()));
   }
 
-  findCommentCampaign(campaigns, mediaId, text) {
+  findCommentCampaign(campaigns, mediaId, text, productType) {
+    if (!productType || productType === "REELS") {
+      const paid = campaigns.find((campaign) => campaign.paidChannel &&
+        campaign.mediaIds.includes(String(mediaId)) && campaign.keywords.length &&
+        this.matchesKeywords(text, campaign.keywords));
+      if (paid) return paid;
+    }
     return campaigns.find((campaign) => {
+      if (campaign.paidChannel) return false;
       if (!campaign.instagram.enabledTriggers.comments) return false;
       if (!this.matchesMedia(mediaId, campaign.mediaIds)) return false;
       return this.matchesKeywords(text, campaign.keywords);
     }) || null;
   }
 
-  findMessagingCampaign(campaigns, text, hasShare) {
+  findMessagingCampaign(campaigns, text, hasShare, storyId) {
+    if (storyId) {
+      const paid = campaigns.find((campaign) => campaign.paidChannel &&
+        campaign.keywords.length && this.matchesKeywords(text, campaign.keywords));
+      if (paid) return paid;
+    }
     return campaigns.find((campaign) => {
+      if (campaign.paidChannel) return false;
       const triggers = campaign.instagram.enabledTriggers;
       const allowedText = triggers.directMessages && this.matchesKeywords(text, campaign.keywords);
       const allowedShare = triggers.shares && hasShare;
@@ -264,6 +287,12 @@ export class MetaClient {
   }
 
   directButton(config) {
+    if (config.paidSource) {
+      return {
+        title: truncateForMeta(config.instagram.directMessage.buttonText, META_BUTTON_TITLE_MAX),
+        url: `https://t.me/AskatKuralBot?start=${config.paidSource}`
+      };
+    }
     const destination = String(process.env.DIRECT_DESTINATION || "whatsapp").trim().toLowerCase();
     if (destination === "whatsapp") {
       return {

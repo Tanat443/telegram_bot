@@ -757,6 +757,15 @@ async function handleCampaignEditor(req, res, campaignId) {
     return sendHtml(res, renderMessage("Укажите название автоматизации.", campaignId ? `/admin/campaigns/${encodeURIComponent(campaignId)}` : "/admin/campaigns/new"), 400);
   }
   const nextCampaign = normalizeCampaignForm(form, config, campaigns.length);
+  const paid = nextCampaign.paidChannel;
+  const back = campaignId ? `/admin/campaigns/${encodeURIComponent(campaignId)}` : "/admin/campaigns/new";
+  if ((!campaignId && campaigns.some(item => (item._id || item.id) === nextCampaign._id)) ||
+      (campaignId && (!campaign || campaignId !== nextCampaign._id || Boolean(campaign.paidChannel) !== paid))) {
+    return sendHtml(res, renderMessage("Проверьте имя и тип автоматизации.", back), 400);
+  }
+  if (paid && (!nextCampaign.mediaIds.length || !nextCampaign.keywords.length || !nextCampaign.instagram.directMedia.imageId)) {
+    return sendHtml(res, renderMessage("Выберите Reels, ключевые слова и изображение.", back), 400);
+  }
   const enabledTriggers = nextCampaign.instagram?.enabledTriggers || {};
   if (!enabledTriggers.comments && !enabledTriggers.directMessages && !enabledTriggers.shares) {
     return sendHtml(res, renderMessage("Выберите хотя бы одно событие для запуска автоматизации.", campaignId ? `/admin/campaigns/${encodeURIComponent(campaignId)}` : "/admin/campaigns/new"), 400);
@@ -772,7 +781,8 @@ async function handleCampaignEditor(req, res, campaignId) {
     [nextCampaign.telegramTexts?.notSubscribed, "Заполните сообщение для неподписанного пользователя."],
     [nextCampaign.telegramTexts?.subscribed, "Заполните сообщение после подписки."]
   ];
-  const missingField = requiredFields.find(([value]) => !String(value || "").trim());
+  const missingField = requiredFields.find(([value], index) =>
+    (!paid || (index >= 2 && index <= 4)) && !String(value || "").trim());
   if (missingField) {
     return sendHtml(res, renderMessage(missingField[1], campaignId ? `/admin/campaigns/${encodeURIComponent(campaignId)}` : "/admin/campaigns/new"), 400);
   }
@@ -1751,15 +1761,17 @@ function parseCampaignsForm(value, config) {
 }
 
 function normalizeCampaignForm(form, config, index = 0) {
+  const paidChannel = form.paidChannel === "on";
   return normalizeAdminCampaign({
     _id: form.id,
+    paidChannel,
     name: form.name,
     status: form.status,
     priority: form.priority,
     mediaIds: form.mediaIds,
     keywords: form.keywords,
-    landingUrl: form.landingUrl,
-    isPrimary: form.isPrimary === "on",
+    landingUrl: paidChannel ? "" : form.landingUrl,
+    isPrimary: !paidChannel && form.isPrimary === "on",
     inheritDefaults: {
       landing: false,
       instagramMessage: false,
@@ -1767,12 +1779,12 @@ function normalizeCampaignForm(form, config, index = 0) {
     },
     instagram: {
       enabledTriggers: {
-        comments: form.comments === "on",
-        directMessages: form.directMessages === "on",
-        shares: form.shares === "on"
+        comments: paidChannel || form.comments === "on",
+        directMessages: !paidChannel && form.directMessages === "on",
+        shares: !paidChannel && form.shares === "on"
       },
       recipientDedupeEnabled: form.recipientDedupeEnabled === "on",
-      publicReplyEnabled: form.publicReplyEnabled === "on",
+      publicReplyEnabled: !paidChannel && form.publicReplyEnabled === "on",
       publicCommentReply: form.publicCommentReply,
       directMessage: {
         title: form.directTitle,
@@ -1813,6 +1825,7 @@ function normalizeAdminCampaign(campaign, config, index) {
 
   return {
     _id: id,
+    paidChannel: campaign?.paidChannel === true,
     name: name || id,
     status: campaign?.status === "paused" ? "paused" : "active",
     isPrimary: campaign?.status === "paused" ? false : campaign?.isPrimary === true,
@@ -1932,7 +1945,7 @@ function ensurePrimaryCampaign(campaigns, preferredId = "") {
   const sorted = campaigns
     .map((campaign) => ({ ...campaign, isPrimary: campaign.status === "paused" ? false : campaign.isPrimary === true }))
     .sort((a, b) => Number(b.priority || 0) - Number(a.priority || 0));
-  const active = sorted.filter((campaign) => campaign.status !== "paused");
+  const active = sorted.filter((campaign) => campaign.status !== "paused" && !campaign.paidChannel);
   if (!active.length) return sorted;
 
   const preferred = active.find((campaign) => String(campaign._id || campaign.id) === String(preferredId) && campaign.isPrimary);
@@ -2292,7 +2305,7 @@ function renderCampaignCard(campaign) {
         ${triggers.directMessages ? `<span class="pill">Direct</span>` : ""}
         ${triggers.shares ? `<span class="pill">Share</span>` : ""}
       </div>
-      <p class="muted">Payload: <strong>${esc(campaign.telegram?.startPayload || "")}</strong></p>
+      <p class="muted">${campaign.paidChannel ? "Платный канал · Reels и ответы на Stories" : `Payload: <strong>${esc(campaign.telegram?.startPayload || "")}</strong>`}</p>
       <div class="meta">
         <a class="button" href="/admin/campaigns/${encodeURIComponent(campaign._id || campaign.id)}">Редактировать</a>
         <form method="post" action="/admin/campaigns/${encodeURIComponent(campaign._id || campaign.id)}/delete" onsubmit="return confirm('Удалить эту автоматизацию? Это действие нельзя отменить.')">
@@ -2417,6 +2430,9 @@ function renderCampaignEditor(config, campaign, existing, posts = [], mediaFiles
             <label for="campaignName">Название автоматизации</label>
             <input id="campaignName" name="name" type="text" value="${esc(campaign.name || "")}" placeholder="Например, Урок по халал-инвестициям" required autofocus>
           </div>
+          ${existing
+            ? `<input type="hidden" name="paidChannel" value="${campaign.paidChannel ? "on" : ""}">${campaign.paidChannel ? "Платный канал · AskatKuralBot" : ""}`
+            : '<label class="toggle"><input name="paidChannel" type="checkbox"> Платный канал · AskatKuralBot</label>'}
           <div style="margin-top:22px">
             <div class="mode-details">
               <label for="landingUrl">Ссылка на лендинг</label>
@@ -2543,10 +2559,39 @@ function renderCampaignEditor(config, campaign, existing, posts = [], mediaFiles
       function toggleDetails(name, value, targetId) {
         document.getElementById(targetId).classList.toggle("is-hidden", selectedValue(name) !== value);
       }
+      function isPaidChannel() {
+        const field = form.elements.paidChannel;
+        return field.type === "hidden" ? field.value === "on" : field.checked;
+      }
       function syncConditionalUi() {
+        const paid = isPaidChannel();
+        const landing = form.elements.landingUrl;
+        landing.required = !paid;
+        landing.closest(".mode-details").classList.toggle("is-hidden", paid);
+        form.elements.isPrimary.closest(".status-line").style.display = paid ? "none" : "";
+        form.elements.isPrimary.disabled = paid;
+        steps[1].querySelector(".choice-grid").style.display = paid ? "none" : "";
+        steps[1].querySelector(".step-copy").textContent = paid
+          ? "Комментарии к выбранным Reels и ответы на любые Stories в Direct. Укажите общие ключевые слова."
+          : "Можно включить несколько событий. Хотя бы одно событие обязательно.";
+        for (const scope of ["postScope", "keywordScope"]) {
+          if (paid) form.elements[scope].value = "selected";
+          form.elements[scope][0].disabled = paid;
+        }
+        if (paid) form.elements.comments.checked = true;
+        steps[3].querySelectorAll("[required]").forEach(field => { field.disabled = paid; });
+        steps[0].querySelector(".step-copy").textContent = paid
+          ? "Кнопка в Direct откроет @AskatKuralBot с меткой reels или stories."
+          : "Оно видно только вам. ID и техническая ссылка Telegram создадутся автоматически.";
+        navButtons[3].style.display = paid ? "none" : "";
+        navButtons[4].querySelector(".step-number").textContent = paid ? "4" : "5";
+        steps.forEach((step, index) => {
+          const number = paid && index === 4 ? 4 : index + 1;
+          step.querySelector(".step-kicker").textContent = "Шаг " + number + " из " + (paid ? 4 : 5);
+        });
         toggleDetails("postScope", "selected", "postPickerDetails");
         toggleDetails("keywordScope", "selected", "keywordDetails");
-        document.getElementById("publicReplyBlock").classList.toggle("is-hidden", !form.elements.comments.checked);
+        document.getElementById("publicReplyBlock").classList.toggle("is-hidden", paid || !form.elements.comments.checked);
         document.getElementById("recipientDedupeBlock").classList.toggle("is-hidden", !form.elements.comments.checked);
       }
       function syncMediaIds() {
@@ -2569,7 +2614,12 @@ function renderCampaignEditor(config, campaign, existing, posts = [], mediaFiles
       function validateStep(index) {
         clearError();
         if (index === 0 && !form.elements.name.value.trim()) { showError("Введите название автоматизации."); form.elements.name.focus(); return false; }
-        if (index === 0 && !form.elements.landingUrl.value.trim()) { showError("Укажите ссылку на лендинг."); form.elements.landingUrl.focus(); return false; }
+        if (index === 0 && !isPaidChannel() && !form.elements.landingUrl.value.trim()) { showError("Укажите ссылку на лендинг."); form.elements.landingUrl.focus(); return false; }
+        if (index === 3 && isPaidChannel()) return true;
+        if (index === 2 && isPaidChannel() && !form.elements.directImageId.value) {
+          showError("Выберите изображение для Direct.");
+          return false;
+        }
         if (index === 1) {
           if (!form.elements.comments.checked && !form.elements.directMessages.checked && !form.elements.shares.checked) { showError("Выберите хотя бы одно событие: комментарий, Direct или Share / Repost."); return false; }
           syncMediaIds();
@@ -2602,6 +2652,11 @@ function renderCampaignEditor(config, campaign, existing, posts = [], mediaFiles
         document.getElementById("reviewInstagram").textContent = "собственный ответ";
         document.getElementById("reviewTelegram").textContent = "индивидуальный сценарий";
         document.getElementById("reviewLanding").textContent = form.elements.landingUrl.value.trim();
+        if (isPaidChannel()) {
+          document.getElementById("reviewTriggers").textContent = "Комментарии к Reels и ответы на Stories";
+          document.getElementById("reviewTelegram").textContent = "@AskatKuralBot";
+          document.getElementById("reviewLanding").textContent = "Reels → start=reels · Stories → start=stories";
+        }
         const warnings = [];
         if (!media.length) warnings.push("Автоматизация реагирует на все публикации.");
         if (!keywords.length && (form.elements.comments.checked || form.elements.directMessages.checked)) warnings.push("Она реагирует на любой текст.");
@@ -2611,6 +2666,7 @@ function renderCampaignEditor(config, campaign, existing, posts = [], mediaFiles
         document.getElementById("reviewWarning").textContent = warnings.join(" ");
       }
       function showStep(index) {
+        if (index === 3 && isPaidChannel()) index = currentStep === 4 ? 2 : 4;
         currentStep = Math.max(0, Math.min(index, steps.length - 1));
         steps.forEach((step, stepIndex) => step.classList.toggle("is-active", stepIndex === currentStep));
         navButtons.forEach((button, stepIndex) => {
@@ -2653,7 +2709,7 @@ function renderCampaignEditor(config, campaign, existing, posts = [], mediaFiles
       nextButton.addEventListener("click", () => { if (validateStep(currentStep)) showStep(currentStep + 1); });
       navButtons.forEach((button, index) => button.addEventListener("click", () => {
         if (index <= currentStep) showStep(index);
-        else if (index === currentStep + 1 && validateStep(currentStep)) showStep(index);
+        else if ((index === currentStep + 1 || (isPaidChannel() && currentStep === 2 && index === 4)) && validateStep(currentStep)) showStep(index);
       }));
       form.addEventListener("submit", (event) => {
         if (event.submitter && event.submitter.classList.contains("danger")) return;
