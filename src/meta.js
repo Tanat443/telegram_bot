@@ -1,6 +1,7 @@
 import { hasInstagramRecipient, markEventOnce, markInstagramRecipientOnce, recordEvent } from "./db.js";
 import { mergeConfigWithCampaign, readCampaigns } from "./config.js";
 
+export const DEFAULT_GOOGLE_FORM = "https://forms.gle/sEiZppLCqmkKasGp6";
 const WHATSAPP_NUMBER = "77065130979";
 const WHATSAPP_MESSAGE = "Сәлеметсіз бе? Жеке кеңеске жазылғым келеді.";
 const META_CARD_TITLE_MAX = 80;
@@ -111,14 +112,15 @@ export class MetaClient {
       const campaign = this.findMessagingCampaign(campaigns, text, hasShare, storyId);
       if (!campaign) continue;
       const campaignConfig = mergeConfigWithCampaign(config, campaign);
+      if (campaign.directDestination && (message.is_echo || message.is_self)) continue;
       if (campaign.paidChannel) {
         if (message.is_echo || message.is_self) continue;
         campaignConfig.paidSource = "stories";
       }
 
       const recipientKey = instagramRecipientKey(senderId, campaign.id, campaign.paidChannel ? `story:${storyId}` : "");
-      const dedupe = !campaign.paidChannel || campaignConfig.instagram.recipientDedupeEnabled !== false;
-      const alreadyContacted = campaign.paidChannel
+      const dedupe = (!campaign.paidChannel && !campaign.directDestination) || campaignConfig.instagram.recipientDedupeEnabled !== false;
+      const alreadyContacted = campaign.paidChannel || campaign.directDestination
         ? dedupe && await hasInstagramRecipient(recipientKey)
         : await this.hasCampaignRecipient(senderId, campaign.id);
       if (alreadyContacted === true) {
@@ -166,6 +168,7 @@ export class MetaClient {
     }
     return campaigns.find((campaign) => {
       if (campaign.paidChannel) return false;
+      if (campaign.directDestination && !campaign.keywords.length) return false;
       if (!campaign.instagram.enabledTriggers.comments) return false;
       if (!this.matchesMedia(mediaId, campaign.mediaIds)) return false;
       return this.matchesKeywords(text, campaign.keywords);
@@ -180,6 +183,7 @@ export class MetaClient {
     }
     return campaigns.find((campaign) => {
       if (campaign.paidChannel) return false;
+      if (campaign.directDestination && !campaign.keywords.length) return false;
       const triggers = campaign.instagram.enabledTriggers;
       const allowedText = triggers.directMessages && this.matchesKeywords(text, campaign.keywords);
       const allowedShare = triggers.shares && hasShare;
@@ -287,6 +291,15 @@ export class MetaClient {
   }
 
   directButton(config) {
+    if (config.directDestination) {
+      const url = config.directDestination === "whatsapp"
+        ? `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(WHATSAPP_MESSAGE)}`
+        : config.googleFormUrl;
+      return {
+        title: truncateForMeta(config.instagram.directMessage.buttonText, META_BUTTON_TITLE_MAX),
+        url
+      };
+    }
     if (config.paidSource) {
       return {
         title: truncateForMeta(config.instagram.directMessage.buttonText, META_BUTTON_TITLE_MAX),
@@ -298,7 +311,7 @@ export class MetaClient {
       return {
         title: "Заявка қалдыру",
         // url: `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(WHATSAPP_MESSAGE)}`
-        url: `https://forms.gle/sEiZppLCqmkKasGp6`
+        url: DEFAULT_GOOGLE_FORM
       };
     }
 

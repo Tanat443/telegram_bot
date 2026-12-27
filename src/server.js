@@ -7,7 +7,7 @@ import { URL } from "node:url";
 import { getEnv, loadDotEnv, normalizeUrl, readCampaigns, readConfig, readConfigForCampaignId, writeConfig } from "./config.js";
 import { claimTelegramBroadcastRecipients, clearInstagramRecipients, clearStats, completeTelegramBroadcastIfDone, createTelegramBroadcast, finishTelegramBroadcastRecipient, getMediaFile, getStats, getTelegramBroadcast, hasMongo, listInstagramMedia, listInstagramRecipients, listMediaFiles, listTelegramAudience, listTelegramBroadcasts, recordEvent, saveConsultationLead, saveMediaFile, upsertInstagramMedia } from "./db.js";
 import { renderLessonPage } from "./lesson.js";
-import { MetaClient } from "./meta.js";
+import { MetaClient, DEFAULT_GOOGLE_FORM } from "./meta.js";
 import { TelegramBot } from "./telegram.js";
 
 await loadDotEnv();
@@ -757,16 +757,24 @@ async function handleCampaignEditor(req, res, campaignId) {
     return sendHtml(res, renderMessage("Укажите название автоматизации.", campaignId ? `/admin/campaigns/${encodeURIComponent(campaignId)}` : "/admin/campaigns/new"), 400);
   }
   const nextCampaign = normalizeCampaignForm(form, config, campaigns.length);
+  const external = nextCampaign.directDestination;
   const paid = nextCampaign.paidChannel;
   const back = campaignId ? `/admin/campaigns/${encodeURIComponent(campaignId)}` : "/admin/campaigns/new";
   if ((!campaignId && campaigns.some(item => (item._id || item.id) === nextCampaign._id)) ||
-      (campaignId && (!campaign || campaignId !== nextCampaign._id || Boolean(campaign.paidChannel) !== paid))) {
+      (campaignId && (!campaign || campaignId !== nextCampaign._id || Boolean(campaign.paidChannel) !== paid || (campaign.directDestination || "") !== external))) {
     return sendHtml(res, renderMessage("Проверьте имя и тип автоматизации.", back), 400);
   }
   if (paid && (!nextCampaign.mediaIds.length || !nextCampaign.keywords.length || !nextCampaign.instagram.directMedia.imageId)) {
     return sendHtml(res, renderMessage("Выберите Reels, ключевые слова и изображение.", back), 400);
   }
   const enabledTriggers = nextCampaign.instagram?.enabledTriggers || {};
+  if (external && (!nextCampaign.keywords.length || !nextCampaign.instagram.directMedia.imageId ||
+      (enabledTriggers.comments && !nextCampaign.instagram.publicCommentReply.trim()))) {
+    return sendHtml(res, renderMessage("Укажите ключевые слова, картинку и публичный ответ для комментариев.", back), 400);
+  }
+  if (external === "google" && !validGoogleForm(nextCampaign.googleFormUrl)) {
+    return sendHtml(res, renderMessage("Укажите ссылку на Google Форму.", back), 400);
+  }
   if (!enabledTriggers.comments && !enabledTriggers.directMessages && !enabledTriggers.shares) {
     return sendHtml(res, renderMessage("Выберите хотя бы одно событие для запуска автоматизации.", campaignId ? `/admin/campaigns/${encodeURIComponent(campaignId)}` : "/admin/campaigns/new"), 400);
   }
@@ -782,7 +790,7 @@ async function handleCampaignEditor(req, res, campaignId) {
     [nextCampaign.telegramTexts?.subscribed, "Заполните сообщение после подписки."]
   ];
   const missingField = requiredFields.find(([value], index) =>
-    (!paid || (index >= 2 && index <= 4)) && !String(value || "").trim());
+    ((!paid && !external) || (index >= 2 && index <= 4)) && !String(value || "").trim());
   if (missingField) {
     return sendHtml(res, renderMessage(missingField[1], campaignId ? `/admin/campaigns/${encodeURIComponent(campaignId)}` : "/admin/campaigns/new"), 400);
   }
@@ -1760,18 +1768,35 @@ function parseCampaignsForm(value, config) {
     .filter(Boolean);
 }
 
+function validGoogleForm(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password && !url.port &&
+      ((url.hostname === "forms.gle" && url.pathname.length > 1) ||
+       (url.hostname === "docs.google.com" && url.pathname.startsWith("/forms/")));
+  } catch {
+    return false;
+  }
+}
+
+const campaignTypes = { telegram: "Telegram", paid: "Платный канал", whatsapp: "WhatsApp", google: "Google Форма" };
+
 function normalizeCampaignForm(form, config, index = 0) {
-  const paidChannel = form.paidChannel === "on";
+  const paidChannel = form.campaignType === "paid";
+  const directDestination = ["whatsapp", "google"].includes(form.campaignType) ? form.campaignType : "";
+  const external = paidChannel || directDestination;
   return normalizeAdminCampaign({
     _id: form.id,
     paidChannel,
+    directDestination,
+    googleFormUrl: directDestination === "google" ? String(form.googleFormUrl || "").trim() : "",
     name: form.name,
     status: form.status,
     priority: form.priority,
     mediaIds: form.mediaIds,
     keywords: form.keywords,
-    landingUrl: paidChannel ? "" : form.landingUrl,
-    isPrimary: !paidChannel && form.isPrimary === "on",
+    landingUrl: external ? "" : form.landingUrl,
+    isPrimary: !external && form.isPrimary === "on",
     inheritDefaults: {
       landing: false,
       instagramMessage: false,
@@ -1781,10 +1806,10 @@ function normalizeCampaignForm(form, config, index = 0) {
       enabledTriggers: {
         comments: paidChannel || form.comments === "on",
         directMessages: !paidChannel && form.directMessages === "on",
-        shares: !paidChannel && form.shares === "on"
+        shares: !external && form.shares === "on"
       },
       recipientDedupeEnabled: form.recipientDedupeEnabled === "on",
-      publicReplyEnabled: !paidChannel && form.publicReplyEnabled === "on",
+      publicReplyEnabled: !paidChannel && (directDestination ? form.comments === "on" : form.publicReplyEnabled === "on"),
       publicCommentReply: form.publicCommentReply,
       directMessage: {
         title: form.directTitle,
@@ -1826,6 +1851,8 @@ function normalizeAdminCampaign(campaign, config, index) {
   return {
     _id: id,
     paidChannel: campaign?.paidChannel === true,
+    directDestination: campaign?.directDestination || "",
+    googleFormUrl: campaign?.googleFormUrl || "",
     name: name || id,
     status: campaign?.status === "paused" ? "paused" : "active",
     isPrimary: campaign?.status === "paused" ? false : campaign?.isPrimary === true,
@@ -1945,7 +1972,7 @@ function ensurePrimaryCampaign(campaigns, preferredId = "") {
   const sorted = campaigns
     .map((campaign) => ({ ...campaign, isPrimary: campaign.status === "paused" ? false : campaign.isPrimary === true }))
     .sort((a, b) => Number(b.priority || 0) - Number(a.priority || 0));
-  const active = sorted.filter((campaign) => campaign.status !== "paused" && !campaign.paidChannel);
+  const active = sorted.filter((campaign) => campaign.status !== "paused" && !campaign.paidChannel && !campaign.directDestination);
   if (!active.length) return sorted;
 
   const preferred = active.find((campaign) => String(campaign._id || campaign.id) === String(preferredId) && campaign.isPrimary);
@@ -2305,7 +2332,7 @@ function renderCampaignCard(campaign) {
         ${triggers.directMessages ? `<span class="pill">Direct</span>` : ""}
         ${triggers.shares ? `<span class="pill">Share</span>` : ""}
       </div>
-      <p class="muted">${campaign.paidChannel ? "Платный канал · Reels и ответы на Stories" : `Payload: <strong>${esc(campaign.telegram?.startPayload || "")}</strong>`}</p>
+      <p class="muted">${campaign.directDestination ? campaignTypes[campaign.directDestination] : campaign.paidChannel ? "Платный канал · Reels и ответы на Stories" : `Payload: <strong>${esc(campaign.telegram?.startPayload || "")}</strong>`}</p>
       <div class="meta">
         <a class="button" href="/admin/campaigns/${encodeURIComponent(campaign._id || campaign.id)}">Редактировать</a>
         <form method="post" action="/admin/campaigns/${encodeURIComponent(campaign._id || campaign.id)}/delete" onsubmit="return confirm('Удалить эту автоматизацию? Это действие нельзя отменить.')">
@@ -2325,12 +2352,14 @@ function renderEmptyCampaignCard() {
 }
 
 function renderCampaignEditor(config, campaign, existing, posts = [], mediaFiles = [], campaigns = []) {
+  const type = campaign.paidChannel ? "paid" : campaign.directDestination || "telegram";
   const triggers = campaign.instagram?.enabledTriggers || {};
   const directMessage = campaign.instagram?.directMessage || {};
   const selectedMediaIds = new Set((campaign.mediaIds || []).map(String));
   const conflictCampaigns = campaigns
-    .filter((item) => String(item._id || item.id) !== String(campaign._id || campaign.id))
+    .filter((item) => item.status !== "paused" && String(item._id || item.id) !== String(campaign._id || campaign.id))
     .map((item) => ({
+      paidChannel: Boolean(item.paidChannel),
       id: item._id || item.id,
       name: item.name || item._id || item.id,
       priority: Number(item.priority || 0),
@@ -2431,8 +2460,11 @@ function renderCampaignEditor(config, campaign, existing, posts = [], mediaFiles
             <input id="campaignName" name="name" type="text" value="${esc(campaign.name || "")}" placeholder="Например, Урок по халал-инвестициям" required autofocus>
           </div>
           ${existing
-            ? `<input type="hidden" name="paidChannel" value="${campaign.paidChannel ? "on" : ""}">${campaign.paidChannel ? "Платный канал · AskatKuralBot" : ""}`
-            : '<label class="toggle"><input name="paidChannel" type="checkbox"> Платный канал · AskatKuralBot</label>'}
+            ? `<input type="hidden" name="campaignType" value="${type}">${campaignTypes[type]}`
+            : `<div class="field"><label>Тип автоматизации<select name="campaignType">${Object.entries(campaignTypes).map(([value, label]) => selectOption(value, label, type)).join("")}</select></label></div>`}
+          <div id="googleFormField" class="field conditional is-hidden">
+            <label>Ссылка на Google Форму<input type="url" name="googleFormUrl" value="${esc(campaign.googleFormUrl || DEFAULT_GOOGLE_FORM)}"></label>
+          </div>
           <div style="margin-top:22px">
             <div class="mode-details">
               <label for="landingUrl">Ссылка на лендинг</label>
@@ -2525,7 +2557,7 @@ function renderCampaignEditor(config, campaign, existing, posts = [], mediaFiles
             <div class="review-card"><span>Запускается по</span><strong id="reviewTriggers">—</strong></div>
             <div class="review-card"><span>Охват</span><strong id="reviewScope">—</strong></div>
             <div class="review-card"><span>Ответ Instagram</span><strong id="reviewInstagram">—</strong></div>
-            <div class="review-card"><span>Telegram</span><strong id="reviewTelegram">—</strong></div>
+            <div class="review-card"><span>Сценарий</span><strong id="reviewTelegram">—</strong></div>
             <div class="review-card"><span>Переход</span><strong id="reviewLanding">—</strong></div>
           </div>
           <div id="reviewWarning" class="review-warning"></div>
@@ -2559,35 +2591,48 @@ function renderCampaignEditor(config, campaign, existing, posts = [], mediaFiles
       function toggleDetails(name, value, targetId) {
         document.getElementById(targetId).classList.toggle("is-hidden", selectedValue(name) !== value);
       }
+      function isExternal() {
+        return form.elements.campaignType.value !== "telegram";
+      }
       function isPaidChannel() {
-        const field = form.elements.paidChannel;
-        return field.type === "hidden" ? field.value === "on" : field.checked;
+        return form.elements.campaignType.value === "paid";
+
       }
       function syncConditionalUi() {
         const paid = isPaidChannel();
+        const external = isExternal();
+        const direct = external && !paid;
+        const google = form.elements.campaignType.value === "google";
+        document.getElementById("googleFormField").classList.toggle("is-hidden", !google);
+        form.elements.googleFormUrl.required = google;
+        form.elements.googleFormUrl.disabled = !google;
+        form.elements.shares.closest("label").style.display = direct ? "none" : "";
+        if (direct) form.elements.shares.checked = false;
+        form.elements.publicReplyEnabled.closest("label").style.display = direct ? "none" : "";
+        if (direct) form.elements.publicReplyEnabled.checked = form.elements.comments.checked;
         const landing = form.elements.landingUrl;
-        landing.required = !paid;
-        landing.closest(".mode-details").classList.toggle("is-hidden", paid);
-        form.elements.isPrimary.closest(".status-line").style.display = paid ? "none" : "";
-        form.elements.isPrimary.disabled = paid;
+        landing.required = !external;
+        landing.closest(".mode-details").classList.toggle("is-hidden", external);
+        form.elements.isPrimary.closest(".status-line").style.display = external ? "none" : "";
+        form.elements.isPrimary.disabled = external;
         steps[1].querySelector(".choice-grid").style.display = paid ? "none" : "";
         steps[1].querySelector(".step-copy").textContent = paid
           ? "Комментарии к выбранным Reels и ответы на любые Stories в Direct. Укажите общие ключевые слова."
           : "Можно включить несколько событий. Хотя бы одно событие обязательно.";
         for (const scope of ["postScope", "keywordScope"]) {
-          if (paid) form.elements[scope].value = "selected";
-          form.elements[scope][0].disabled = paid;
+          if ((paid || (direct && scope === "keywordScope"))) form.elements[scope].value = "selected";
+          form.elements[scope][0].disabled = (paid || (direct && scope === "keywordScope"));
         }
         if (paid) form.elements.comments.checked = true;
-        steps[3].querySelectorAll("[required]").forEach(field => { field.disabled = paid; });
+        steps[3].querySelectorAll("[required]").forEach(field => { field.disabled = external; });
         steps[0].querySelector(".step-copy").textContent = paid
           ? "Кнопка в Direct откроет @AskatKuralBot с меткой reels или stories."
-          : "Оно видно только вам. ID и техническая ссылка Telegram создадутся автоматически.";
-        navButtons[3].style.display = paid ? "none" : "";
-        navButtons[4].querySelector(".step-number").textContent = paid ? "4" : "5";
+          : direct ? "Кнопка в Direct откроет " + (google ? "Google Форму." : "WhatsApp.") : "Оно видно только вам. ID и техническая ссылка Telegram создадутся автоматически.";
+        navButtons[3].style.display = external ? "none" : "";
+        navButtons[4].querySelector(".step-number").textContent = external ? "4" : "5";
         steps.forEach((step, index) => {
-          const number = paid && index === 4 ? 4 : index + 1;
-          step.querySelector(".step-kicker").textContent = "Шаг " + number + " из " + (paid ? 4 : 5);
+          const number = external && index === 4 ? 4 : index + 1;
+          step.querySelector(".step-kicker").textContent = "Шаг " + number + " из " + (external ? 4 : 5);
         });
         toggleDetails("postScope", "selected", "postPickerDetails");
         toggleDetails("keywordScope", "selected", "keywordDetails");
@@ -2614,9 +2659,14 @@ function renderCampaignEditor(config, campaign, existing, posts = [], mediaFiles
       function validateStep(index) {
         clearError();
         if (index === 0 && !form.elements.name.value.trim()) { showError("Введите название автоматизации."); form.elements.name.focus(); return false; }
-        if (index === 0 && !isPaidChannel() && !form.elements.landingUrl.value.trim()) { showError("Укажите ссылку на лендинг."); form.elements.landingUrl.focus(); return false; }
-        if (index === 3 && isPaidChannel()) return true;
-        if (index === 2 && isPaidChannel() && !form.elements.directImageId.value) {
+        if (index === 0 && !form.elements.googleFormUrl.checkValidity()) { showError("Укажите ссылку на Google Форму."); return false; }
+        if (index === 0 && !isExternal() && !form.elements.landingUrl.value.trim()) { showError("Укажите ссылку на лендинг."); form.elements.landingUrl.focus(); return false; }
+        if (index === 3 && isExternal()) return true;
+        if (index === 2 && isExternal() && !isPaidChannel() && form.elements.comments.checked && !form.elements.publicCommentReply.value.trim()) {
+          showError("Заполните публичный ответ на комментарий.");
+          return false;
+        }
+        if (index === 2 && isExternal() && !form.elements.directImageId.value) {
           showError("Выберите изображение для Direct.");
           return false;
         }
@@ -2652,6 +2702,11 @@ function renderCampaignEditor(config, campaign, existing, posts = [], mediaFiles
         document.getElementById("reviewInstagram").textContent = "собственный ответ";
         document.getElementById("reviewTelegram").textContent = "индивидуальный сценарий";
         document.getElementById("reviewLanding").textContent = form.elements.landingUrl.value.trim();
+        if (isExternal() && !isPaidChannel()) {
+          const google = form.elements.campaignType.value === "google";
+          document.getElementById("reviewTelegram").textContent = google ? "Google Форма" : "WhatsApp";
+          document.getElementById("reviewLanding").textContent = google ? form.elements.googleFormUrl.value : "+7 706 513 09 79";
+        }
         if (isPaidChannel()) {
           document.getElementById("reviewTriggers").textContent = "Комментарии к Reels и ответы на Stories";
           document.getElementById("reviewTelegram").textContent = "@AskatKuralBot";
@@ -2661,12 +2716,19 @@ function renderCampaignEditor(config, campaign, existing, posts = [], mediaFiles
         if (!media.length) warnings.push("Автоматизация реагирует на все публикации.");
         if (!keywords.length && (form.elements.comments.checked || form.elements.directMessages.checked)) warnings.push("Она реагирует на любой текст.");
         const triggerKeys = ["comments", "directMessages", "shares"].filter((key) => form.elements[key].checked);
-        const overlaps = otherCampaigns.filter((campaign) => triggerKeys.some((key) => campaign.triggers && campaign.triggers[key]) && (!media.length || !campaign.mediaIds.length || campaign.mediaIds.some((id) => media.includes(String(id)))) && (!keywords.length || !campaign.keywords.length || campaign.keywords.some((word) => keywords.map((item) => item.toLowerCase()).includes(String(word).toLowerCase()))));
-        if (overlaps.length) warnings.push("Возможное пересечение с: " + overlaps.slice(0, 3).map((item) => item.name).join(", ") + ". Сработает автоматизация с более высоким приоритетом.");
+        const overlaps = otherCampaigns.filter(campaign => {
+          const sameWords = !keywords.length || !campaign.keywords.length || campaign.keywords.some(word =>
+            keywords.some(item => item.toLowerCase().includes(word.toLowerCase()) || word.toLowerCase().includes(item.toLowerCase())));
+          const sameMedia = !media.length || !campaign.mediaIds.length || campaign.mediaIds.some(id => media.includes(String(id)));
+          const stories = (campaign.paidChannel && (isPaidChannel() || form.elements.directMessages.checked)) ||
+            (isPaidChannel() && campaign.triggers?.directMessages);
+          return sameWords && (stories || triggerKeys.some(key => campaign.triggers?.[key] && (key !== "comments" || sameMedia)));
+        });
+        if (overlaps.length) warnings.push("Возможное пересечение с: " + overlaps.slice(0, 3).map((item) => item.name).join(", ") + ". Для выбранных Reels и ответов на Stories первым проверяется платный канал. В остальных случаях учитывается приоритет.");
         document.getElementById("reviewWarning").textContent = warnings.join(" ");
       }
       function showStep(index) {
-        if (index === 3 && isPaidChannel()) index = currentStep === 4 ? 2 : 4;
+        if (index === 3 && isExternal()) index = currentStep === 4 ? 2 : 4;
         currentStep = Math.max(0, Math.min(index, steps.length - 1));
         steps.forEach((step, stepIndex) => step.classList.toggle("is-active", stepIndex === currentStep));
         navButtons.forEach((button, stepIndex) => {
@@ -2709,7 +2771,7 @@ function renderCampaignEditor(config, campaign, existing, posts = [], mediaFiles
       nextButton.addEventListener("click", () => { if (validateStep(currentStep)) showStep(currentStep + 1); });
       navButtons.forEach((button, index) => button.addEventListener("click", () => {
         if (index <= currentStep) showStep(index);
-        else if ((index === currentStep + 1 || (isPaidChannel() && currentStep === 2 && index === 4)) && validateStep(currentStep)) showStep(index);
+        else if ((index === currentStep + 1 || (isExternal() && currentStep === 2 && index === 4)) && validateStep(currentStep)) showStep(index);
       }));
       form.addEventListener("submit", (event) => {
         if (event.submitter && event.submitter.classList.contains("danger")) return;

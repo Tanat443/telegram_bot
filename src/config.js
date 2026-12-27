@@ -86,7 +86,7 @@ export async function readConfigForStartPayload(payload) {
   const normalizedPayload = String(payload || "").trim();
   const configuredCampaigns = Array.isArray(config.campaigns) ? config.campaigns : [];
   const activeCampaigns = configuredCampaigns
-    .filter((campaign) => campaign.status !== "paused" && !campaign.paidChannel)
+    .filter((campaign) => campaign.status !== "paused" && !campaign.paidChannel && !campaign.directDestination)
     .sort((a, b) => Number(b.priority || 0) - Number(a.priority || 0));
   const configuredCampaign = normalizedPayload
     ? activeCampaigns.find((campaign) => String(campaign.telegram?.startPayload || campaign.startPayload || "") === normalizedPayload)
@@ -146,6 +146,8 @@ export function mergeConfigWithCampaign(config, campaign) {
   return withCampaignContext({
     ...config,
     landingUrl: normalizedCampaign.landingUrl,
+    directDestination: normalizedCampaign.directDestination,
+    googleFormUrl: normalizedCampaign.googleFormUrl,
     telegram: normalizedCampaign.telegram,
     telegramTexts: normalizedCampaign.telegramTexts,
     telegramMedia: normalizedCampaign.telegramMedia,
@@ -173,6 +175,8 @@ function normalizeCampaign(campaign) {
     id,
     name: campaign?.name || id,
     paidChannel: campaign?.paidChannel === true,
+    directDestination: campaign?.directDestination || "",
+    googleFormUrl: campaign?.googleFormUrl || "",
     status: campaign?.status || "active",
     priority: Number(campaign?.priority || 0),
     isPrimary: campaign?.isPrimary === true,
