@@ -737,6 +737,9 @@ async function handleCampaignList(req, res) {
 
 async function handleCampaignEditor(req, res, campaignId) {
   if (!requireAdmin(req, res)) return;
+  if (campaignId !== null && (!campaignId || campaignId === "undefined")) {
+    return sendHtml(res, renderMessage("У автоматизации отсутствует ID.", "/admin/campaigns"), 400);
+  }
   const config = await readConfig();
   const campaigns = adminCampaigns(config);
   const campaign = campaignId ? campaigns.find((item) => String(item._id || item.id) === campaignId) : null;
@@ -757,6 +760,12 @@ async function handleCampaignEditor(req, res, campaignId) {
     return sendHtml(res, renderMessage("Укажите название автоматизации.", campaignId ? `/admin/campaigns/${encodeURIComponent(campaignId)}` : "/admin/campaigns/new"), 400);
   }
   const nextCampaign = normalizeCampaignForm(form, config, campaigns.length);
+  const previous = campaigns.find(item => (item._id || item.id) === nextCampaign._id);
+  if (!campaignId && previous && form.id === previous._id) {
+    return sendHtml(res, renderMessage("Автоматизация уже сохранена.", `/admin/campaigns/${previous._id}`));
+  }
+  if (!campaignId) nextCampaign.createdAt = nextCampaign.updatedAt;
+  else if (campaign?.createdAt) nextCampaign.createdAt = campaign.createdAt;
   const external = nextCampaign.directDestination;
   const paid = nextCampaign.paidChannel;
   const back = campaignId ? `/admin/campaigns/${encodeURIComponent(campaignId)}` : "/admin/campaigns/new";
@@ -813,6 +822,9 @@ async function handleCampaignEditor(req, res, campaignId) {
 
 async function handleCampaignDelete(req, res, campaignId) {
   if (!requireAdmin(req, res)) return;
+  if (!campaignId || campaignId === "undefined") {
+    return sendHtml(res, renderMessage("У автоматизации отсутствует ID.", "/admin/campaigns"), 400);
+  }
   if (req.method !== "POST") return sendJson(res, 405, { error: "Method not allowed" });
 
   const config = await readConfig();
@@ -1840,8 +1852,7 @@ function normalizeCampaignForm(form, config, index = 0) {
 
 function normalizeAdminCampaign(campaign, config, index) {
   const name = String(campaign?.name || "").trim();
-  const id = slugify(campaign?._id || campaign?.id || name || `automation-${index + 1}`);
-  if (!id && !name) return null;
+  const id = slugify(campaign?._id || campaign?.id) || crypto.randomUUID();
 
   const telegram = campaign?.telegram || {};
   const instagram = campaign?.instagram || {};
@@ -1956,7 +1967,6 @@ function defaultAdminCampaign(config) {
   }, config, adminCampaigns(config).length);
   return {
     ...campaign,
-    _id: "",
     telegram: {
       ...campaign.telegram,
       startPayload: ""
@@ -2441,7 +2451,7 @@ function renderCampaignEditor(config, campaign, existing, posts = [], mediaFiles
     </style>
     <div class="wizard-ambient"></div>
     <form id="campaignForm" method="post" action="${existing ? `/admin/campaigns/${encodeURIComponent(campaign._id)}` : "/admin/campaigns/new"}">
-      <input name="id" type="hidden" value="${esc(campaign._id || "")}">
+      <input name="id" type="hidden" value="${esc(campaign._id || campaign.id || "")}">
       <input name="priority" type="hidden" value="${esc(campaign.priority || 0)}">
       <input name="startPayload" type="hidden" value="${esc(campaign.telegram?.startPayload || "")}">
 
@@ -2775,9 +2785,16 @@ function renderCampaignEditor(config, campaign, existing, posts = [], mediaFiles
       }));
       form.addEventListener("submit", (event) => {
         if (event.submitter && event.submitter.classList.contains("danger")) return;
+        if (saveButton.disabled) { event.preventDefault(); return; }
         for (let index = 0; index < steps.length - 1; index += 1) { if (!validateStep(index)) { event.preventDefault(); showStep(index); return; } }
         syncMediaIds();
         if (selectedValue("keywordScope") === "any") form.elements.keywords.value = "";
+        saveButton.disabled = true;
+        saveButton.textContent = "Сохраняем…";
+      });
+      window.addEventListener("pageshow", () => {
+        saveButton.disabled = false;
+        saveButton.textContent = ${scriptJson(existing ? "Сохранить" : "Запустить автоматизацию")};
       });
       syncConditionalUi();
       showStep(0);
